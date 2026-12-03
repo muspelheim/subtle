@@ -1,0 +1,794 @@
+"use strict";
+
+const TOKEN = new URLSearchParams(location.search).get("t") || "";
+const $ = (sel) => document.querySelector(sel);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+const S = {
+  view: "meeting",
+  settings: {}, status: {}, devices: {}, models: [], languages: { speech: {}, target: {} },
+  lines: [], partials: {}, sessions: [], dictation: [], downloads: {},
+  file: { lines: [], name: "", stage: "", progress: 0, running: false },
+  translatorModel: "", platform: "", error: "", folder: "",
+};
+
+async function api(name, args = {}) {
+  const res = await fetch(`/api/${name}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Subtle-Token": TOKEN },
+    body: JSON.stringify(args),
+  });
+  const body = await res.json();
+  if (body.error) throw new Error(body.error);
+  return body.ok;
+}
+
+function toast(text, bad = false) {
+  const el = $("#toast");
+  el.textContent = text;
+  el.className = "toast" + (bad ? " bad" : "");
+  el.hidden = false;
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => (el.hidden = true), bad ? 6000 : 2600);
+}
+const attempt = (fn) => async (...args) => { try { await fn(...args); } catch (e) { toast(e.message, true); } };
+
+/* ---------------- rendering, batched per frame ---------------- */
+
+const dirty = new Set();
+function mark(...parts) {
+  parts.forEach((p) => dirty.add(p));
+  if (!mark.queued) { mark.queued = true; requestAnimationFrame(flush); }
+}
+function flush() {
+  mark.queued = false;
+  const parts = [...dirty]; dirty.clear();
+  for (const p of parts) RENDER[p]?.();
+}
+
+const langName = (code) => S.languages.target[code] || S.languages.speech[code] || code;
+const short = (code) => (code || "").split("-")[0].toUpperCase();
+const clock = (s) => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s % 60).padStart(2, "0"); };
+const spk = (n) => (n === "me" ? "sme" : n ? `s${((n - 1) % 4) + 1}` : "s0");
+
+function options(select, items, value) {
+  select.innerHTML = items.map(([v, label]) => `<option value="${esc(v)}">${esc(label)}</option>`).join("");
+  select.value = value ?? "";
+}
+const byName = (obj) => Object.entries(obj).sort((a, b) => a[1].localeCompare(b[1]));
+const STYLES = [["polish", "Polished"], ["exact", "Word for word"]];  // dictation_style
+
+/* A transcript kept in the DOM line by line: an update touches only what changed, so new
+   words don't re-create (and re-animate) the whole list. Used by the meeting and file views.
+   Clicking a line's text corrects it in place: Enter or clicking away saves, Esc cancels.
+   Enter on an unchanged line without a translation asks for one again (api_edit_sentence). */
+class Feed {
+  constructor(el, emptyHTML = "") {  // emptyHTML: what an empty feed shows, inside .empty-state
+    this.el = el; this.emptyHTML = emptyHTML; this.entries = new Map();
+    this.live = Object.assign(document.createElement("div"), { className: "live", hidden: true });
+    this.empty = null;
+    this.session = null;  // where the lines are stored, for corrections; meeting and file lines carry their own
+    this.lines = []; this.liveText = "";
+    el.replaceChildren(this.live);
+    el.onclick = (e) => this.click(e);  // not addEventListener: a Feed made anew on this element takes over
+  }
+
+  sync(lines, live = "") {
+    this.lines = lines; this.liveText = live;
+    const ids = new Set(lines.map((l) => l.id));
+    for (const [id, entry] of this.entries) if (!ids.has(id)) { entry.el.remove(); this.entries.delete(id); }
+    let at = this.el.firstChild, group;  // `group`: the speaker of the block being built
+    lines.forEach((ln, i) => {
+      // An unassigned line stays in the current block: a header appears only when the speaker changes.
+      const head = i === 0 || (ln.speaker != null && ln.speaker !== group);
+      if (ln.speaker != null || i === 0) group = ln.speaker ?? group;
+      let entry = this.entries.get(ln.id);
+      if (!entry) this.entries.set(ln.id, (entry = { el: document.createElement("div"), key: "" }));
+      if (entry.el === at) at = at.nextSibling; else this.el.insertBefore(entry.el, at);
+      this.draw(entry, ln, head, ln.speaker ?? group);
+    });
+    if (this.live.textContent !== live) this.live.textContent = live;
+    this.live.hidden = !live;
+    const empty = !lines.length && !live && this.emptyHTML;
+    if (empty && !this.empty) {
+      this.empty = Object.assign(document.createElement("div"), { className: "empty-state", innerHTML: this.emptyHTML });
+      this.el.append(this.empty);
+    } else if (!empty && this.empty) { this.empty.remove(); this.empty = null; }
+  }
+
+  draw(entry, ln, head, speaker) {
+    entry.line = ln;
+    if (entry.editing) return;  // redrawing would drop the correction being typed; it catches up after
+    const key = JSON.stringify([ln.text, ln.lang, ln.translation, ln.at, head, speaker, ln.proposal]);
+    if (entry.key === key) return;
+    entry.key = key;
+    const cls = spk(speaker);
+    entry.el.className = "entry";
+    const who = head ? `<div class="who ${cls}"><i></i>${speaker === "me" ? "Me" : speaker ? "Speaker " + speaker : "Speaker"}<span class="t">${clock(ln.at || 0)}</span></div>` : "";
+    const lang = ln.lang ? `<span class="lang">${esc(short(ln.lang))}</span>` : "";
+    const text = `<span class="txt">${esc(ln.text)}</span>`;
+    const body = ln.translation === null ? `<div class="solo">${text}</div>`
+      : `<div class="orig">${lang}${text}</div>` + (ln.translation
+        ? `<div class="tr">${esc(ln.translation)}</div>` : `<div class="tr pending">translating</div>`);
+    const rule = ln.proposal;  // the correction rule the last edit suggests (api_edit_sentence)
+    const propose = rule ? `<div class="propose"><span>Always replace <b>«${esc(rule.from)}»</b> → <b>«${esc(rule.to)}»</b></span>
+      <button class="btn small" data-rule="add">Add</button><button class="x" data-rule="skip" title="Not now">×</button></div>` : "";
+    entry.el.innerHTML = `${who}<div class="line ${cls}">${body}</div>${propose}`;
+  }
+
+  click(e) {
+    const el = e.target.closest(".txt, [data-rule]");
+    const entry = el && [...this.entries.values()].find((en) => en.el.contains(el));
+    if (!entry || el.isContentEditable) return;
+    const ln = entry.line, rule = ln.proposal;
+    if (!el.dataset.rule) return this.edit(entry, el, e);
+    delete ln.proposal;
+    this.sync(this.lines, this.liveText);
+    if (el.dataset.rule === "add") attempt(async () => {
+      await api("add_rule", { rule });
+      toast(`Added to Corrections: «${rule.from}» → «${rule.to}»`);
+    })();
+  }
+
+  edit(entry, el, e) {
+    const ln = entry.line, session = ln.session ?? this.session;
+    if (!session) return;
+    entry.editing = true;
+    el.contentEditable = "plaintext-only";
+    el.focus();
+    const caret = document.caretRangeFromPoint?.(e.clientX, e.clientY);  // where it was clicked
+    if (caret) getSelection().collapse(caret.startContainer, caret.startOffset);
+    let cancel = false, enter = false;
+    el.onkeydown = (k) => {
+      if (k.key !== "Enter" && k.key !== "Escape") return;
+      k.preventDefault();
+      cancel = k.key === "Escape"; enter = k.key === "Enter";
+      el.blur();
+    };
+    el.onblur = () => {
+      el.onblur = el.onkeydown = null;
+      entry.editing = false; entry.key = "";
+      const text = el.textContent.replace(/\s+/g, " ").trim();
+      if (!cancel && text && (text !== ln.text || (enter && ln.translation === null))) this.save(ln, session, text);
+      else this.sync(this.lines, this.liveText);
+    };
+  }
+
+  async save(ln, session, text) {
+    const before = { text: ln.text, translation: ln.translation };
+    Object.assign(ln, { text, translation: ln.translation === null ? null : "" });  // translated again
+    this.sync(this.lines, this.liveText);
+    try {
+      const r = await api("edit_sentence", { session, sid: ln.id, text });
+      Object.assign(ln, { text: r.text, translation: r.translation });
+      if (text !== before.text) ln.proposal = r.rule || undefined;  // a retry keeps the rule its edit proposed
+      if (r.error) toast(r.error, true);
+    } catch (err) {
+      Object.assign(ln, before);
+      toast(err.message, true);
+    }
+    this.sync(this.lines, this.liveText);
+  }
+}
+
+const meetingFeed = new Feed($("#feed"), `<div><svg class="big"><use href="#i-meeting"/></svg>
+  <h2>Press Start when the call begins</h2>
+  <p>Subtle listens to what plays in your headset and to your mic, shows live text, then a cleaner final version with speakers and translation.</p></div>`);
+const fileFeed = new Feed($("#file-feed"));
+
+const RENDER = {
+  nav() {
+    const view = S.view === "session" ? "history" : S.view;  // a session is opened from History
+    document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
+    document.querySelectorAll(".view").forEach((v) => (v.hidden = v.id !== `view-${S.view}`));
+    $("#nav .rec-dot").hidden = !S.status.recording;
+  },
+
+  status() {
+    const st = S.status;
+    const models = st.models === "ready" ? ["ok", `Models · ${st.backend || "CPU"}`]
+      : st.models === "loading" ? ["busy", st.loading || "Loading models…"]
+      : st.models === "idle" ? ["", "Models unloaded"] : ["bad", "Models: " + String(st.models).replace(/^error: /, "")];
+    const llm = S.models.find((m) => m.role === "llm"), fetching = llm && S.downloads[llm.id];
+    const tr = S.status.translator === "ready" ? (S.status.translator_cpu ? ["busy", "Translator on CPU, slower"] : ["ok", "Translator ready"])
+      : S.status.translator === "loading" ? ["busy", fetching != null ? `Downloading ${llm.name}… ${Math.round(fetching * 100)}%` : "Translator loading…"]
+      : S.status.translator === "idle" ? ["", "Translator unloaded"] : ["bad", "Translator offline"];
+    $("#side-status").innerHTML = [models, tr].map(([c, t]) => `<span class="chip ${c}">${esc(t)}</span>`).join("");
+    const rec = $("#record");
+    rec.classList.toggle("on", !!st.recording);
+    rec.querySelector(".label").textContent = st.stopping ? "Stopping…" : st.recording ? "Stop" : "Start";
+    rec.disabled = !!st.stopping || (!st.recording && st.models === "loading");
+    ["#meeting-device", "#mic-device", "#speech-language", "#target-language"].forEach((s) => ($(s).disabled = !!st.recording));
+    const final = S.models.find((m) => m.id === S.settings.final_model);
+    const bits = [];
+    if (final) bits.push(`<span>Final pass: ${esc(final.name)}</span>`);
+    if (S.translatorModel && S.settings.target_language) bits.push(`<span>Translator: ${esc(S.translatorModel)}</span>`);
+    if (S.folder) bits.push(`<span>Saved to ${esc(S.folder)}</span>`);
+    if (S.error) bits.push(`<span class="err">${esc(S.error)}</span>`);
+    $("#statusbar").innerHTML = bits.join("");
+    mark("nav");
+  },
+
+  toolbar() {
+    const d = S.devices, s = S.settings;
+    const device = (l) => (l || "none").replace(/^(Speakers|Mic): /, "");
+    options($("#meeting-device"), [["", `${device(d.default_meeting)} · default`], ...(d.meeting || []).map((l) => [l, device(l)])], s.meeting_device);
+    options($("#mic-device"), [["", `${device(d.default_mic)} · default`], ["off", "Off"], ...(d.mics || []).map((l) => [l, device(l)])], s.mic_device);
+    for (const id of ["#meeting-device", "#mic-device"]) $(id).title = $(id).selectedOptions[0]?.textContent || "";
+    options($("#speech-language"), [["", "Auto-detect"], ...byName(S.languages.speech)], s.speech_language);
+    options($("#target-language"), [["", "Off (transcribe only)"], ...byName(S.languages.target)], s.target_language);
+    $("#pin").classList.toggle("on", !!s.on_top);
+  },
+
+  feed() {
+    const el = $("#feed");
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    meetingFeed.sync(S.lines, Object.values(S.partials).filter(Boolean).join(" "));
+    if (atBottom) el.scrollTop = el.scrollHeight;  // stay pinned to the newest line
+    $("#jump").hidden = atBottom;
+  },
+
+  models() {
+    const final = S.settings.final_model;
+    const grade = (g) => `<span class="grade ${!g ? "none" : g.startsWith("A") ? "a" : g.startsWith("B") ? "b" : ""}">${g || "—"}</span>`;
+    const speed = (n) => `<span class="speed">${[1, 2, 3, 4].map((i) => `<i class="${i <= n ? "on" : ""}"></i>`).join("")}</span>`;
+    const size = (b) => (b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.round(b / 1e6) + " MB");
+    const tags = { "parakeet-ultra": "Recommended", "Qwen3-ASR-1.7B": "Most accurate" };
+    const row = (m) => {
+      const progress = S.downloads[m.id] ?? m.progress;
+      let act;
+      if (progress != null) act = `<span class="mini-bar"><i style="width:${Math.round(progress * 100)}%"></i></span>`;
+      else if (!m.downloaded) act = `<button class="btn small" data-download="${esc(m.id)}"><svg><use href="#i-download"/></svg>Download</button>`;
+      else if (m.role !== "final" || m.id === final) act = `<span class="dim">In use</span>`;
+      else act = `<button class="btn small danger" data-delete="${esc(m.id)}"><svg><use href="#i-trash"/></svg>Delete</button>`;
+      const pick = m.role === "final";
+      return `<div class="model ${pick ? "pickable" : ""} ${m.id === final ? "selected" : ""}" ${pick ? `data-pick="${esc(m.id)}"` : ""}>
+        <span class="${pick ? "radio" : ""}"></span>
+        <div class="name"><b>${esc(m.name)}</b>${tags[m.id] ? `<span class="tag">${tags[m.id]}</span>` : ""}<div>${esc(m.about)}</div></div>
+        ${grade(m.ru)}${grade(m.en)}${speed(m.speed)}<span class="size">${size(m.size)}</span><span class="act">${act}</span></div>`;
+    };
+    const head = `<div class="model head"><span></span><span></span><span style="justify-self:center">RU</span><span style="justify-self:center">EN</span><span style="justify-self:center">Speed</span><span class="size">Size</span><span></span></div>`;
+    $("#model-list").innerHTML =
+      `${head}<div class="section">Live preview</div>${S.models.filter((m) => m.role === "live").map(row).join("")}` +
+      `<div class="section">Final pass</div>${S.models.filter((m) => m.role === "final").map(row).join("")}` +
+      `<div class="section">Language model</div>${S.models.filter((m) => m.role === "llm").map(row).join("")}`;
+  },
+
+  history() {
+    const list = $("#history-list");
+    if (!S.sessions.length) { list.innerHTML = `<div class="empty">No recordings yet.</div>`; return; }
+    list.innerHTML = S.sessions.map((s) => {
+      const about = [s.title && started(s.name), s.kind === "file" ? "File" : "Meeting", `${s.minutes} min`].filter(Boolean).join(" · ");
+      return `<div class="item link" data-session="${esc(s.name)}"><div class="when"><b>${esc(s.title || started(s.name))}</b><span>${esc(about)}</span>
+        ${s.hidden ? `<span class="tag hidden-tag" title="Claude cannot see this recording">Hidden from Claude</span>` : ""}</div>
+        <div class="text">${esc(s.preview || "—")}</div>
+        <div class="acts"><button class="btn small" data-open="${esc(s.path)}" title="Open folder"><svg><use href="#i-folder"/></svg></button>
+        <button class="btn small danger" data-remove="${esc(s.path)}" title="Delete"><svg><use href="#i-trash"/></svg></button></div></div>`;
+    }).join("");
+  },
+
+  dictation() {
+    const s = S.settings, state = S.dictationState || "ready";
+    const el = $("#dictation-state");
+    el.className = "dictation-state" + (state === "listening" ? " listening" : state === "working" ? " working" : "");
+    el.textContent = { ready: "Ready", listening: "Listening…", working: `${S.dictationStep || "Transcribing"}…` }[state] || state;
+    $("#dictation-hotkey").textContent = prettyKey(s.hotkey_dictation);
+    $("#dictation-mode-label").textContent = s.dictation_mode === "toggle" ? "press to start, press again to type" : "hold while you speak";
+    options($("#dictation-language"), [["", "Auto-detect"], ...byName(S.languages.speech)], s.dictation_language);
+    options($("#dictation-target"), [["", "As spoken (no translation)"], ...byName(S.languages.target)], s.dictation_target);
+    options($("#dictation-style"), STYLES, s.dictation_style || "polish");
+    $("#dictation-list").innerHTML = S.dictation.length ? S.dictation.slice().reverse().map((d) =>
+      `<div class="item"><div class="when"><b>${new Date(d.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</b><span>${esc(short(d.lang) || "")}</span></div>
+       <div class="text"><span style="color:var(--text)">${esc(d.typed)}</span>${d.typed !== d.text ? `<br>${esc(d.text)}` : ""}</div></div>`).join("")
+      : `<div class="empty">Nothing dictated yet.</div>`;
+  },
+
+  fileOptions() {  // apart from files(): progress events must not rebuild (and close) an open dropdown
+    const s = S.settings;
+    options($("#file-language"), [["", "Auto-detect"], ...byName(S.languages.speech)], s.speech_language);
+    options($("#file-target"), [["", "Off (transcribe only)"], ...byName(S.languages.target)], s.target_language);
+  },
+
+  files() {
+    const f = S.file;
+    $("#file-job").hidden = !f.name;
+    $("#file-name").textContent = f.name;
+    $("#file-stage").textContent = f.stage;
+    $("#file-bar").style.width = Math.round((f.progress || 0) * 100) + "%";
+    $("#pick-file").disabled = f.running;
+    fileFeed.sync(f.lines);
+  },
+
+  settings() {
+    const s = S.settings;
+    const toggle = (key) => `<button class="toggle ${s[key] ? "on" : ""}" data-toggle="${key}"></button>`;
+    const select = (key, items) => `<select data-set="${key}">${items.map(([v, l]) => `<option value="${esc(v)}" ${String(s[key] ?? "") === String(v) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+    const row = (title, about, control) => `<div class="row"><div class="what"><b>${title}</b><div>${about}</div></div>${control}</div>`;
+    const terms = `<div class="terms">${(s.vocabulary || []).map((t, i) => `<span class="term">${esc(t)}<button data-unterm="${i}" title="Remove">×</button></span>`).join("")}
+      <input type="text" id="term-input" placeholder="Add a term, Enter"></div>`;
+    const corrections = `<div class="terms">${(s.replacements || []).map((r, i) => `<span class="term">${esc(r.from)}<span class="dim">→</span>${esc(r.to)}<button data-unrule="${i}" title="Remove">×</button></span>`).join("")}
+      <span class="rule-add"><input type="text" id="rule-from" placeholder="Heard as"><span class="dim">→</span><input type="text" id="rule-to" placeholder="Write as">
+      <button class="btn small" data-action="add-rule">Add</button></span></div>`;
+    const key = (k) => `<button class="btn hotkey" data-hotkey="${k}">${esc(prettyKey(s[k]))}</button>`;
+    const translator = S.status.translator === "ready" ? `${esc(S.translatorModel)} · ready${S.status.translator_cpu ? " on the CPU (the GPU could not load it), slower" : ""}` : S.status.translator === "loading" ? "loading…"
+      : S.status.translator === "idle" ? `${esc(S.translatorModel)} · unloaded, loads with the speech models` : esc(S.status.translator);
+    $("#settings-page").innerHTML = `
+      <h1>Settings</h1>
+      <h2>Translation</h2><div class="group">
+        ${row("Meetings and files", "Language the transcript is translated into.", select("target_language", [["", "Off"], ...byName(S.languages.target)]))}
+        ${row("Dictation", "Dictated text is typed in this language.", select("dictation_target", [["", "As spoken"], ...byName(S.languages.target)]))}
+        ${row("Dictation style", "Polished: the language model fixes grammar and drops fillers and false starts as it translates. Word for word: only the fillers go.", select("dictation_style", STYLES))}
+        ${row("Translator", translator, `<button class="btn small" data-action="retry-translator"><svg><use href="#i-refresh"/></svg>Retry</button>`)}
+      </div>
+      <h2>Final pass</h2><div class="group">
+        ${row("Vocabulary", "Names and terms the final model should prefer: products, services, people.", terms)}
+        ${row("Corrections", "Phrases fixed in every final line and dictation, in any case. Click a line of a transcript to correct it and Subtle offers one.", corrections)}
+        ${row("Final model", `${esc(S.models.find((m) => m.id === s.final_model)?.name || "")} — change it under Models.`, `<button class="btn small" data-goto="models">Models</button>`)}
+      </div>
+      <h2>Hotkeys</h2><div class="group">
+        ${row("Start / stop a meeting", "Works while Subtle is in the background.", key("hotkey_meeting"))}
+        ${row("Dictation", "Hold or toggle, see below.", key("hotkey_dictation"))}
+        ${row("Dictation hotkey", "Hold it while you speak, or press once to start and once to finish.", select("dictation_mode", [["hold", "Hold"], ["toggle", "Toggle"]]))}
+        ${row("Dictation indicator", "A small pill at the bottom of the screen while Subtle listens and types: you see it in any app.", toggle("dictation_overlay"))}
+      </div>
+      <h2>GPU memory</h2><div class="group">
+        ${row("Unload models", "Free video memory when no meeting has run for a while; they load again in a few seconds.", select("unload_after_min", [[0, "Never"], [5, "After 5 minutes"], [15, "After 15 minutes"], [60, "After an hour"]]))}
+      </div>
+      <h2>App</h2><div class="group">
+        ${row("Tray icon", "Closing the window keeps Subtle running in the tray.", toggle("tray"))}
+        ${row("Start hidden", "Open straight to the tray.", toggle("start_hidden"))}
+        ${row("Start with Windows", "Launch when you sign in.", toggle("autostart"))}
+        ${row("Keep window on top", "Stay above the call window.", toggle("on_top"))}
+      </div>
+      <h2>History</h2><div class="group">
+        ${row("Keep recordings", "Older recordings (meetings and files) beyond this are deleted after each new one.", select("keep_sessions", [[0, "All"], [5, "Last 5"], [10, "Last 10"], [20, "Last 20"], [50, "Last 50"]]))}
+      </div>
+      <h2>Claude</h2><div class="group">
+        ${row("Let Claude read meetings", "Claude Desktop and Claude Code can list, search and read your meetings and their notes, read-only, through Subtle’s MCP server. Recordings hidden from Claude stay out.", toggle("claude_access"))}
+        ${row("Claude Desktop", `Adds Subtle to ${S.claude?.desktop ? `<code>${esc(S.claude.desktop)}</code>` : "Claude Desktop’s config"}, keeping a backup of the old file. Restart Claude Desktop afterwards.`, `<button class="btn small" data-action="claude-desktop">Add to Claude Desktop</button>`)}
+        ${(S.claude?.code || []).map(([where, cmd]) => row(`Claude Code${esc(where)}`, `Run once in a terminal:<code class="cmd">${esc(cmd)}</code>`, `<button class="btn small" data-copy="${esc(cmd)}"><svg><use href="#i-copy"/></svg>Copy</button>`)).join("")}
+      </div>`;
+  },
+};
+
+/* ---------------- hotkeys ---------------- */
+
+function prettyKey(k) {
+  return (k || "").split("+").map((p) => p.replace(/[<>]/g, "")).filter(Boolean)
+    .map((p) => p.length === 1 ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1)).join(" + ");
+}
+let capturing = null;  // the hotkey button listening for keys
+function recordHotkey(button) {
+  if (capturing) capturing(null);
+  const setting = button.dataset.hotkey;
+  button.classList.add("listening");
+  button.textContent = "Press keys…";
+  api("hotkeys_pause", { paused: true }).catch(() => {});
+  const onKey = (e) => {
+    e.preventDefault();
+    if (e.key === "Escape") return done(null);
+    if (["Control", "Alt", "Shift", "Meta"].includes(e.key)) return;
+    const mods = [e.ctrlKey && "<ctrl>", e.altKey && "<alt>", e.shiftKey && "<shift>", e.metaKey && "<cmd>"].filter(Boolean);
+    const code = e.code;
+    let key = code.startsWith("Key") ? code.slice(3).toLowerCase() : code.startsWith("Digit") ? code.slice(5)
+      : /^F\d+$/.test(code) ? `<${code.toLowerCase()}>` : code === "Space" ? "<space>" : null;
+    if (!key || !mods.length) { toast("Use a modifier (Ctrl, Alt, Shift) plus a key"); return; }
+    done([...mods, key].join("+"));
+  };
+  const onAway = (e) => { if (e.target !== button) done(null); };
+  const done = attempt(async (value) => {
+    if (capturing !== done) return;
+    capturing = null;
+    window.removeEventListener("keydown", onKey, true);
+    window.removeEventListener("mousedown", onAway, true);
+    window.removeEventListener("blur", onBlur);
+    button.classList.remove("listening");
+    try {
+      if (value) await api("settings", { changes: { [setting]: value } });
+      else mark("settings");
+    } finally {
+      await api("hotkeys_pause", { paused: false });
+    }
+  });
+  const onBlur = () => done(null);
+  capturing = done;
+  window.addEventListener("keydown", onKey, true);
+  window.addEventListener("mousedown", onAway, true);
+  window.addEventListener("blur", onBlur);
+}
+
+/* ---------------- events from the app ---------------- */
+
+const ON = {
+  status(e) { S.status = { ...e }; delete S.status.type; mark("status"); },
+  devices(e) { S.devices = e; mark("toolbar"); },
+  settings(e) { delete e.type; S.settings = e; mark("toolbar", "settings", "models", "dictation", "fileOptions", "status"); },
+  models(e) { S.models = e.models; mark("models", "status"); },
+  download(e) {
+    if (e.progress == null) delete S.downloads[e.id]; else S.downloads[e.id] = e.progress;
+    if (e.error) toast(`Download failed: ${e.error}`, true);
+    mark("models", "status");
+  },
+  session(e) {
+    if (e.started) { S.folder = ""; S.error = ""; } else S.folder = e.folder;
+    S.lastMeeting = e.started ? null : e.id;  // its notes card
+    S.partials = {};
+    mark("status", "feed", "meetingNotes");
+  },
+  sessions(e) { S.sessions = e.sessions; mark("history"); },
+  partial(e) { S.partials[e.stretch] = e.text; mark("feed"); },
+  final(e) { delete S.partials[e.stretch]; mark("feed"); },
+  sentence(e) {
+    delete e.type;
+    if (S.lines.some((l) => l.id === e.id)) return;  // already in the state snapshot
+    S.lines.push(e); if (S.lines.length > 400) S.lines.shift(); mark("feed");
+  },
+  translation(e) {
+    const ln = S.lines.find((l) => l.id === e.id) || S.file.lines.find((l) => l.id === e.id);
+    if (ln) ln.translation = e.text;
+    if (e.error) S.error = "Translation failed: " + e.error;
+    mark("feed", "files", "status");
+  },
+  speaker(e) {
+    const ln = S.lines.find((l) => l.id === e.id) || S.file.lines.find((l) => l.id === e.id);
+    if (ln) ln.speaker = e.speaker;
+    mark("feed", "files");
+  },
+  edited(e) {  // a corrected line (Feed.save), wherever else it is shown
+    for (const ln of [...S.lines, ...S.file.lines]) {
+      if (ln.session === e.session && ln.id === e.id) Object.assign(ln, { text: e.text, translation: e.translation });
+    }
+    const open = S.session?.id === e.session && S.session.lines.find((l) => l.id === e.id);  // the session view's
+    if (open) Object.assign(open, { text: e.text, translation: e.translation });
+    mark("feed", "files", "session");
+  },
+  error(e) { S.error = e.message; toast(e.message, true); mark("status"); },
+  dictation(e) {
+    S.dictationState = e.state;
+    if (e.state !== "working") S.dictationStep = null; else if (e.step) S.dictationStep = e.step;
+    if (e.result) { S.dictation.push(e.result); if (S.dictation.length > 30) S.dictation.shift(); }
+    if (e.error) toast(e.error, true);
+    mark("dictation");
+  },
+  file(e) {
+    if (e.started) S.file = { lines: [], name: e.name, stage: "Starting…", progress: 0, running: true };
+    if (e.stage) S.file.stage = e.stage;
+    if (e.progress != null) S.file.progress = e.progress;
+    if (e.line) S.file.lines.push(e.line);
+    if (e.done) { S.file.running = false; S.file.stage = e.error ? "Failed: " + e.error : "Done — saved to History"; }
+    mark("files");
+  },
+};
+
+// Events that arrive while the state snapshot loads are held, then replayed on top of it.
+let held = null;
+function connect() {
+  const es = new EventSource(`/events?t=${encodeURIComponent(TOKEN)}`);
+  es.onmessage = (m) => { const e = JSON.parse(m.data); if (held) held.push(e); else ON[e.type]?.(e); };
+  es.onopen = () => { held = []; load().catch((err) => toast(err.message, true)).finally(() => {
+    const replay = held; held = null; replay.forEach((e) => ON[e.type]?.(e)); }); };
+  es.onerror = () => { es.close(); setTimeout(connect, 1500); };
+}
+
+async function load() {
+  const st = await api("state");
+  Object.assign(S, {
+    settings: st.settings, status: st.status, devices: st.devices, models: st.models, languages: st.languages,
+    lines: st.lines, partials: st.partials, sessions: st.sessions, translatorModel: st.translator_model, platform: st.platform, claude: st.claude,
+  });
+  mark("nav", "status", "toolbar", "feed", "models", "history", "dictation", "fileOptions", "files", "settings");
+}
+
+/* ---------------- user actions ---------------- */
+
+const set = attempt(async (key, value) => api("settings", { changes: { [key]: value } }));
+const nullable = (v) => (v === "" ? null : v);
+
+$("#nav").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-view]");
+  if (!b) return;
+  S.view = b.dataset.view; mark("nav");
+  if (S.view === "history") attempt(async () => { S.sessions = await api("sessions"); mark("history"); })();
+  if (S.view === "meeting") refreshDevices();
+});
+$("#record").addEventListener("click", attempt(async () => {
+  if (S.status.recording) { S.status.stopping = true; mark("status"); await api("stop"); }
+  else { S.error = ""; await api("start"); }
+}));
+// A headset may connect while Subtle runs: list devices again when you come back to it.
+const refreshDevices = attempt(async () => {
+  if (S.status.recording || document.activeElement?.tagName === "SELECT") return;
+  S.devices = await api("devices"); mark("toolbar");
+});
+window.addEventListener("focus", refreshDevices);
+$("#meeting-device").addEventListener("change", (e) => set("meeting_device", nullable(e.target.value)));
+$("#mic-device").addEventListener("change", (e) => set("mic_device", nullable(e.target.value)));
+$("#speech-language").addEventListener("change", (e) => set("speech_language", nullable(e.target.value)));
+$("#target-language").addEventListener("change", (e) => set("target_language", nullable(e.target.value)));
+$("#pin").addEventListener("click", () => set("on_top", !S.settings.on_top));
+$("#feed").addEventListener("scroll", () => {
+  const f = $("#feed");
+  $("#jump").hidden = f.scrollHeight - f.scrollTop - f.clientHeight < 80;
+});
+$("#jump").addEventListener("click", () => { const f = $("#feed"); f.scrollTo({ top: f.scrollHeight, behavior: "smooth" }); });
+
+$("#dictation-language").addEventListener("change", (e) => set("dictation_language", nullable(e.target.value)));
+$("#dictation-target").addEventListener("change", (e) => set("dictation_target", nullable(e.target.value)));
+$("#dictation-style").addEventListener("change", (e) => set("dictation_style", e.target.value));
+
+$("#file-language").addEventListener("change", (e) => set("speech_language", nullable(e.target.value)));
+$("#file-target").addEventListener("change", (e) => set("target_language", nullable(e.target.value)));
+$("#pick-file").addEventListener("click", attempt(async () => {
+  const path = await api("pick_file");
+  if (path) await api("transcribe_file", { path });
+}));
+
+$("#open-sessions").addEventListener("click", attempt(() => api("open_sessions")));
+$("#history-list").addEventListener("click", attempt(async (e) => {
+  const open = e.target.closest("[data-open]"), remove = e.target.closest("[data-remove]");
+  const item = e.target.closest("[data-session]");
+  if (item && !open && !remove) openSession(item.dataset.session);
+  if (open) await api("open", { path: open.dataset.open });
+  if (remove) {
+    if (remove.dataset.sure) await api("delete_session", { path: remove.dataset.remove });
+    else { remove.dataset.sure = "1"; remove.innerHTML = "Delete?"; setTimeout(() => mark("history"), 3000); }
+  }
+}));
+
+$("#model-list").addEventListener("click", attempt(async (e) => {
+  const dl = e.target.closest("[data-download]"), del = e.target.closest("[data-delete]"), pick = e.target.closest("[data-pick]");
+  if (dl) { S.downloads[dl.dataset.download] = 0; mark("models"); return api("download", { model_id: dl.dataset.download }); }
+  if (del) return api("delete_model", { model_id: del.dataset.delete });
+  if (pick) {
+    const m = S.models.find((x) => x.id === pick.dataset.pick);
+    if (!m.downloaded) { toast(`Download ${m.name} first`); return; }
+    if (S.status.recording) { toast("Applies to the next meeting"); }
+    await api("settings", { changes: { final_model: m.id } });
+  }
+}));
+
+$("#settings-page").addEventListener("click", attempt(async (e) => {
+  const t = e.target.closest("[data-toggle]"), un = e.target.closest("[data-unterm]"), hk = e.target.closest("[data-hotkey]");
+  const go = e.target.closest("[data-goto]"), act = e.target.closest("[data-action]");
+  if (t) await api("settings", { changes: { [t.dataset.toggle]: !S.settings[t.dataset.toggle] } });
+  if (un) { const v = [...S.settings.vocabulary]; v.splice(+un.dataset.unterm, 1); await api("settings", { changes: { vocabulary: v } }); }
+  if (hk) recordHotkey(hk);
+  if (go) { S.view = go.dataset.goto; mark("nav"); }
+  if (act?.dataset.action === "retry-translator") await api("retry_translator");
+}));
+$("#settings-page").addEventListener("change", (e) => {
+  const key = e.target.dataset.set;
+  if (!key) return;
+  const raw = e.target.value;
+  set(key, ["unload_after_min", "keep_sessions"].includes(key) ? Number(raw) : nullable(raw));
+});
+$("#settings-page").addEventListener("keydown", attempt(async (e) => {
+  if (e.target.id !== "term-input" || e.key !== "Enter") return;
+  const term = e.target.value.trim();
+  if (term && !S.settings.vocabulary.includes(term)) await api("settings", { changes: { vocabulary: [...S.settings.vocabulary, term] } });
+}));
+
+/* Settings › Corrections */
+const addRule = attempt(async () => {
+  const from = $("#rule-from").value.trim(), to = $("#rule-to").value.trim();
+  if (!from) return $("#rule-from").focus();
+  if (!to) return $("#rule-to").focus();
+  await api("add_rule", { rule: { from, to } });
+});
+$("#settings-page").addEventListener("click", attempt(async (e) => {
+  const un = e.target.closest("[data-unrule]");
+  if (un) await api("settings", { changes: { replacements: S.settings.replacements.filter((_, i) => i !== +un.dataset.unrule) } });
+  if (e.target.closest('[data-action="add-rule"]')) await addRule();
+}));
+$("#settings-page").addEventListener("keydown", (e) => {
+  if ((e.target.id === "rule-from" || e.target.id === "rule-to") && e.key === "Enter") addRule();
+});
+
+setInterval(() => {
+  $("#timer").textContent = S.status.recording && S.status.started ? clock(Date.now() / 1000 - S.status.started) : "";
+}, 500);
+
+/* ---------------- history search, the session view, after-call notes, Claude ---------------- */
+
+Object.assign(S, {
+  search: { query: "", hits: null },
+  session: null,      // the session view's session: its row, notes and Feed lines (api_session)
+  notes: {},          // session id -> { state: working | ready | error, notes, error }, from notes events
+  lastMeeting: null,  // the meeting that just ended, for the Meeting view's notes card
+});
+const SESSION_EMPTY = `<p>Nothing was transcribed.</p>`;
+let sessionFeed = null;  // made per session: sentence ids repeat across sessions
+
+function started(id, long = false) {  // a session id is when it started: 2026-12-02_18-29-19[_file]
+  const [date, time] = id.split("_");
+  const when = new Date(`${date}T${(time || "").replace(/-/g, ":")}`);
+  return isNaN(when) ? id : when.toLocaleString(undefined, long
+    ? { weekday: "short", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" }
+    : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+const sessionName = (id) => S.sessions.find((s) => s.name === id)?.title || started(id);
+const speakerName = (n) => n == null || n === "" ? "" : n === "me" ? "Me" : /^\d+$/.test(n) ? `Speaker ${n}` : String(n);
+const duration = (s) => (s < 60 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`);
+const marked = (snippet) => esc(snippet).replace(/\x02/g, "<mark>").replace(/\x03/g, "</mark>");
+
+RENDER.search = () => {
+  const { query, hits } = S.search, box = $("#search-results");
+  box.hidden = !query;
+  $("#history-list").hidden = !!query;
+  if (!query || !hits) return;
+  box.innerHTML = hits.length ? hits.map((h) => `<button class="item link hit" data-session="${esc(h.session)}" data-sid="${h.sid}">
+      <div class="when"><b>${esc(sessionName(h.session))}</b><span>${clock(h.start_s)}${h.speaker ? " · " + esc(speakerName(h.speaker)) : ""}</span></div>
+      <div class="text">${marked(h.snippet)}</div></button>`).join("")
+    : `<div class="empty">Nothing found for “${esc(query)}”.</div>`;
+};
+
+const runSearch = attempt(async () => {
+  const query = $("#history-search").value.trim();
+  if (!query) { S.search = { query: "", hits: null }; mark("search"); return; }
+  const hits = await api("search", { query });
+  if ($("#history-search").value.trim() === query) { S.search = { query, hits }; mark("search"); }  // not overtaken
+});
+$("#history-search").addEventListener("input", () => { clearTimeout(runSearch.t); runSearch.t = setTimeout(runSearch, 150); });
+$("#search-results").addEventListener("click", (e) => {
+  const hit = e.target.closest("[data-session]");
+  if (hit) openSession(hit.dataset.session, Number(hit.dataset.sid));
+});
+
+/* The session view: header, notes on top, then the transcript in a Feed of its own. */
+const openSession = attempt(async (id, sid = null) => {
+  const s = await api("session", { session: id });
+  if (sessionFeed?.session !== id) {
+    sessionFeed = new Feed($("#session-feed"), SESSION_EMPTY);
+    sessionFeed.session = id;
+    $("#session-page").scrollTop = 0;
+  }
+  S.session = s; S.view = "session";
+  mark("nav", "session");
+  if (sid != null) requestAnimationFrame(() => focusLine(sid));  // after the frame that draws it
+});
+
+function focusLine(id, smooth = false) {
+  const entry = sessionFeed.entries.get(id);
+  if (!entry) return;
+  entry.el.scrollIntoView({ block: "center", behavior: smooth ? "smooth" : "auto" });
+  entry.el.classList.remove("flash");
+  void entry.el.offsetWidth;  // restart the highlight
+  entry.el.classList.add("flash");
+}
+function seek(at) {  // the last sentence that started by `at`
+  const lines = S.session?.lines || [];
+  const line = lines.findLast((l) => l.at <= at + 0.5) || lines[0];
+  if (line) focusLine(line.id, true);
+}
+
+RENDER.session = () => {
+  const s = S.session;
+  if (!s) return;
+  $("#session-title").textContent = s.title || started(s.id, true);
+  const source = s.source ? " · " + s.source.split(/[\\/]/).pop() : "";
+  $("#session-meta").textContent = [s.title && started(s.id, true), (s.kind === "file" ? "File" + source : "Meeting"),
+    duration(s.duration_s || 0)].filter(Boolean).join(" · ");
+  $("#session-hidden").classList.toggle("on", !!s.hidden);
+  sessionFeed.sync(s.lines);
+  RENDER.sessionNotes();
+};
+
+RENDER.sessionNotes = () => {
+  if (S.session) $("#session-notes").innerHTML = notesCard(S.session.id, S.session.notes);
+};
+
+function notesState(id, saved) {
+  const st = S.notes[id] || {};
+  const notes = st.notes || saved || null;
+  return { state: st.state || (notes ? "ready" : "none"), notes, error: st.error };
+}
+
+function notesCard(id, saved) {
+  const { state, notes, error } = notesState(id, saved);
+  const at = (t) => (typeof t === "number" ? `<button class="at" data-at="${t}" title="Show in the transcript">${clock(t)}</button>` : `<span class="at none"></span>`);
+  const section = (title, items, who = false) => (items?.length ? `<div class="notes-sec"><h3>${title}</h3><ul>${items.map((n) =>
+    `<li>${at(n.at)}<span>${who && n.who ? `<b class="${/^\d+$/.test(n.who) ? spk(Number(n.who)) : "s0"}">${esc(speakerName(n.who))}</b> ` : ""}${esc(n.text)}${n.due ? ` <span class="due">due ${esc(n.due)}</span>` : ""}</span></li>`).join("")}</ul></div>` : "");
+  const made = notes ? [notes.model, notes.created && new Date(notes.created).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })].filter(Boolean).join(" · ") : "";
+  const button = `<button class="btn small ${notes ? "" : "primary"}" data-notes="${esc(id)}" ${notes ? "data-redo" : ""} ${state === "working" ? "disabled" : ""}>${notes ? "Redo notes" : "Make notes"}</button>`;
+  return `<div class="notes-card">
+    <div class="notes-head"><svg><use href="#i-notes"/></svg><b>Notes</b><span class="made">${esc(made)}</span>${button}</div>
+    ${state === "working" ? `<div class="notes-working">Writing notes…</div>` : ""}
+    ${state === "error" ? `<div class="notes-error">Notes failed: ${esc(error || "unknown error")}</div>` : ""}
+    ${notes ? `${notes.summary ? `<p class="summary">${esc(notes.summary)}</p>` : ""}<div class="notes-grid">
+      ${section("Decisions", notes.decisions)}${section("My promises", notes.mine)}${section("Their promises", notes.theirs, true)}${section("Open questions", notes.questions)}</div>`
+      : state === "working" ? "" : `<p class="dim notes-none">No notes yet. The language model reads the transcript and writes a summary, decisions, who promised what, and open questions.</p>`}
+  </div>`;
+}
+
+const makeNotes = attempt(async (id, regenerate) => {
+  S.notes[id] = { ...S.notes[id], state: "working", error: null };
+  mark("sessionNotes", "meetingNotes");
+  try {
+    const r = await api("notes", { session: id, regenerate });
+    if (!r?.state) S.notes[id] = { state: "ready", notes: r, error: null };  // they were made already
+    else if (r.state !== "working") S.notes[id] = { state: r.state, notes: r.notes ?? null, error: r.error ?? null };
+  } catch (e) {
+    S.notes[id] = { ...S.notes[id], state: "error", error: e.message };
+  }
+  mark("sessionNotes", "meetingNotes");
+});
+
+ON.notes = (e) => {
+  S.notes[e.session] = { state: e.state, notes: e.notes || S.notes[e.session]?.notes || null, error: e.error || null };
+  if (e.state === "ready" && e.notes && S.session?.id === e.session) S.session.notes = e.notes;
+  mark("sessionNotes", "meetingNotes");
+};
+
+/* The Meeting view, once Stop is pressed: the notes for the meeting that just ended. */
+RENDER.meetingNotes = () => {
+  const el = $("#meeting-notes"), id = S.lastMeeting;
+  el.hidden = !id;
+  if (!id) return;
+  const { state, notes, error } = notesState(id, null);
+  const count = (items, one, many) => (items?.length ? `${items.length} ${items.length === 1 ? one : many}` : "");
+  const body = state === "working" ? `<div class="notes-working">Writing notes…</div>`
+    : state === "error" ? `<div class="notes-error">Notes failed: ${esc(error || "unknown error")}</div>`
+    : notes ? `<div class="mn-summary">${esc(notes.summary || "")}</div><div class="mn-counts">${[
+      count(notes.decisions, "decision", "decisions"), count(notes.mine, "promise of mine", "promises of mine"),
+      count(notes.theirs, "of theirs", "of theirs"), count(notes.questions, "open question", "open questions")].filter(Boolean).join(" · ")}</div>`
+    : `<div class="dim">In History, with its transcript.</div>`;
+  const make = state === "none" || state === "error"
+    ? `<button class="btn small primary" data-notes="${esc(id)}">${state === "error" ? "Try again" : "Make notes"}</button>` : "";
+  el.innerHTML = `<svg class="mn-icon"><use href="#i-notes"/></svg>
+    <div class="mn-body"><b>${notes ? "Notes" : "Meeting saved"} · ${esc(started(id))}</b>${body}</div>
+    <div class="mn-acts">${make}<button class="btn small" data-session="${esc(id)}">Open<svg><use href="#i-arrow"/></svg></button>
+      <button class="icon-btn small" data-dismiss title="Close">×</button></div>`;
+};
+$("#meeting-notes").addEventListener("click", (e) => {
+  const make = e.target.closest("[data-notes]"), open = e.target.closest("[data-session]");
+  if (make) makeNotes(make.dataset.notes, false);
+  if (open) openSession(open.dataset.session);
+  if (e.target.closest("[data-dismiss]")) { S.lastMeeting = null; mark("meetingNotes"); }
+});
+
+$("#session-notes").addEventListener("click", (e) => {
+  const at = e.target.closest("[data-at]"), make = e.target.closest("[data-notes]");
+  if (at) seek(Number(at.dataset.at));
+  if (make) makeNotes(make.dataset.notes, make.hasAttribute("data-redo"));
+});
+$("#session-back").addEventListener("click", () => { S.view = "history"; mark("nav"); });
+$("#session-hidden").addEventListener("click", attempt(async () => {
+  const s = S.session, r = await api("set_hidden", { session: s.id, hidden: !s.hidden });
+  s.hidden = r.hidden; mark("session");
+  toast(r.hidden ? "Hidden from Claude" : "Claude can read it again");
+}));
+$("#session-folder").addEventListener("click", attempt(() => api("open", { path: S.session.folder })));
+$("#session-delete").addEventListener("click", attempt(async () => {
+  const b = $("#session-delete"), label = b.querySelector("span");
+  if (!b.dataset.sure) {
+    b.dataset.sure = "1"; label.textContent = "Delete?";
+    setTimeout(() => { delete b.dataset.sure; label.textContent = "Delete"; }, 3000);
+    return;
+  }
+  await api("delete_session", { path: S.session.folder });
+  if (S.lastMeeting === S.session.id) S.lastMeeting = null;
+  S.session = null; S.view = "history";
+  mark("nav", "meetingNotes");
+  if (S.search.query) runSearch();  // its hits may point into it
+}));
+
+/* Settings › Claude */
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); } catch {
+    const area = Object.assign(document.createElement("textarea"), { value: text });
+    document.body.append(area); area.select(); document.execCommand("copy"); area.remove();
+  }
+  toast("Copied");
+}
+$("#settings-page").addEventListener("click", attempt(async (e) => {
+  const copy = e.target.closest("[data-copy]");
+  if (copy) await copyText(copy.dataset.copy);
+  if (e.target.closest('[data-action="claude-desktop"]')) {
+    const r = await api("add_to_claude_desktop");
+    const access = S.settings.claude_access ? "" : ", and turn on “Let Claude read meetings”";
+    toast(r.changed ? `Added to ${r.path}: restart Claude Desktop${access}` : `Claude Desktop already has Subtle${access}`);
+  }
+}));
+
+connect();

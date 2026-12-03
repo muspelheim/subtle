@@ -1,0 +1,820 @@
+"""The app behind the window: settings, models, the running meeting, history.
+
+The UI calls `api_*` methods (through server.py) and listens to `emit`ted
+events; everything here is safe to call from any thread.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import sys
+import threading
+import time
+from difflib import SequenceMatcher
+from functools import partial
+from pathlib import Path
+
+from . import asr, languages, llm, mcp, models as catalog, notes, rules, store, translate
+from .pipeline import LiveSession
+from .record import Recorder, markdown
+from .settings import Settings
+
+KEEP_LINES = 400  # transcript lines the UI can re-read after a reload
+
+
+class UnknownAction(Exception):
+    pass
+
+
+class Controller:
+    def __init__(self, backend: str = "auto"):
+        self.backend = backend
+        self.settings = Settings()
+        self.listeners: list = []          # callables taking an event dict
+        self.lock = threading.RLock()
+        self.models: asr.Models | None = None
+        self.models_state = "idle"         # idle | loading | ready | error: ...
+        self.loading_text = None           # "Downloading … 40%" while a load downloads
+        self.switch_pending = False        # a final model picked while the models were busy
+        self.translator = "loading"        # loading | ready | why it is unavailable
+        self.downloads: dict[str, float] = {}
+        self.session: LiveSession | None = None
+        self.translating = False           # the running meeting has a translator
+        self.starting = False
+        self.stopping = False              # a meeting is saving its last stretches
+        self.session_started = 0.0
+        self.lines: list[dict] = []
+        self.partials: dict[int, str] = {}
+        self.devices: list = []
+        self.default_speakers = self.default_mic = None
+        self.hotkeys_paused = False        # the UI is recording a new hotkey
+        self.window = None                 # set by window.py
+        self.pick_file = None              # set by window.py: native file dialog
+        self.dictation = None              # set by hotkeys.py
+        self.show_window = lambda: None    # set by window.py
+        self.file_job: threading.Thread | None = None
+        self.notes_queue: list[str] = []   # sessions waiting for notes, the first being written
+        self.notes_job: threading.Thread | None = None
+        self.closing = False               # quitting: no new notes, the language model goes
+        self.unload_timer: threading.Timer | None = None
+
+    # ---- plumbing ----------------------------------------------------------
+
+    def emit(self, type_: str, **data) -> None:
+        event = {"type": type_, **data}
+        for listener in list(self.listeners):
+            listener(event)
+
+    def call(self, name: str, args: dict):
+        method = getattr(self, f"api_{name}", None)
+        if method is None:
+            raise UnknownAction(name)
+        return method(**args)
+
+    def boot(self) -> None:
+        """Background start-up: devices, models, then the translator."""
+        store.import_folders(self.sessions_dir())  # folders recorded before the store; quick when none
+        self.refresh_devices()
+        threading.Thread(target=self._load_models, daemon=True).start()
+
+    def _busy(self) -> bool:
+        """Something is using the models right now."""
+        with self.lock:
+            return bool(self.session or self.starting or self.stopping or self.notes_queue
+                        or (self.file_job and self.file_job.is_alive())
+                        or (self.dictation is not None and self.dictation.busy))
+
+    def after_use(self) -> None:
+        """A meeting, file or dictation finished: apply what waited for that."""
+        with self.lock:
+            switch = self.switch_pending and not self._busy()
+        if switch:
+            self._switch_final()
+        self._schedule_unload()
+
+    # ---- models --------------------------------------------------------------
+
+    def _load_models(self) -> None:
+        with self.lock:
+            if self.models_state == "loading":
+                return
+            self.models_state = "loading"
+        self.emit("status", **self.status())
+        fetched = set()
+
+        def progress(spec, done, total):
+            share = done / max(total, 1)
+            with self.lock:
+                self.loading_text = f"Downloading {spec.name}… {int(share * 100)}%"
+                self.downloads[spec.id] = share
+                fetched.add(spec.id)
+            self.emit("download", id=spec.id, progress=share)
+            self.emit("status", **self.status())
+
+        try:
+            loaded = asr.Models(self.settings["final_model"], self.backend, progress)
+            with self.lock:
+                self.models, self.models_state = loaded, "ready"
+        except Exception as e:
+            with self.lock:
+                self.models_state = f"error: {e}"
+        with self.lock:
+            self.loading_text = None
+            for model_id in fetched:  # other downloads (Models page, translator) go on
+                self.downloads.pop(model_id, None)
+            # The setting changed while this load ran: load again with the new pick.
+            self.switch_pending = self.models is not None and self.models.final_id != self.settings["final_model"]
+        for model_id in fetched:
+            self.emit("download", id=model_id, progress=None)
+        self.emit("models", models=self.model_list())
+        self.emit("status", **self.status())
+        # After the speech models, so they get the GPU's memory first.
+        threading.Thread(target=self._prepare_translator, daemon=True).start()
+        self.after_use()
+
+    def _ensure_models(self) -> asr.Models:
+        deadline = time.monotonic() + 300
+        while time.monotonic() < deadline:
+            with self.lock:
+                if self.models is not None:
+                    return self.models
+                state = self.models_state
+            if state == "loading":
+                time.sleep(0.2)  # start-up (or a model switch) is loading them already
+                continue
+            self._load_models()
+            with self.lock:
+                if self.models is None and self.models_state != "loading":
+                    raise RuntimeError(self.models_state)
+        raise RuntimeError("Models took too long to load")
+
+    def _switch_final(self) -> None:
+        """Load the final model the settings name, once nothing is using the models."""
+        with self.lock:
+            if self.models is None:
+                self.switch_pending = False
+                return  # the next load uses the setting anyway
+            if self._busy():
+                self.switch_pending = True
+                return
+            self.switch_pending = False
+            if self.models.final_id == self.settings["final_model"]:
+                return
+            old, self.models, self.models_state = self.models, None, "idle"
+        old.close()
+        threading.Thread(target=self._load_models, daemon=True).start()
+
+    def _schedule_unload(self) -> None:
+        """Free the GPU after `unload_after_min` with nothing running."""
+        with self.lock:
+            if self.unload_timer:
+                self.unload_timer.cancel()
+            minutes = self.settings["unload_after_min"]
+            if not minutes or self.models is None:
+                self.unload_timer = None
+                return
+            self.unload_timer = threading.Timer(minutes * 60, self._unload)
+            self.unload_timer.daemon = True
+            self.unload_timer.start()
+
+    def _unload(self) -> None:
+        with self.lock:
+            if self.models is None:
+                return
+            if self._busy():
+                busy = True
+            else:
+                busy = False
+                self.models.close()
+                self.models, self.models_state = None, "idle"
+                self.translator = "idle"
+        if busy:
+            self._schedule_unload()  # try again later
+            return
+        llm.stop()  # the language model goes with them
+        self.emit("status", **self.status())
+
+    def _prepare_translator(self) -> None:
+        """Start the language model, downloading it on first use."""
+        if llm.running():
+            return
+        with self.lock:
+            self.translator = "loading"
+        self.emit("status", **self.status())
+        fetched = set()
+
+        def progress(spec, done, total):
+            share = done / max(total, 1)
+            with self.lock:
+                self.downloads[spec.id] = share
+                fetched.add(spec.id)
+            self.emit("download", id=spec.id, progress=share)
+
+        try:
+            llm.start(progress)
+            state = "ready"
+        except llm.Unavailable:
+            state = None  # stopped meanwhile by an unload or a retry, which set the state
+        except Exception as e:
+            state = str(e)
+        with self.lock:
+            for model_id in fetched:
+                self.downloads.pop(model_id, None)
+            if state:
+                self.translator = state
+            session = self.session
+            tr = session.translator if state not in (None, "ready") and session else None
+            if tr:  # carry on without translation
+                session.translator, self.translating = None, False
+        if tr:
+            tr.close()
+        for model_id in fetched:
+            self.emit("download", id=model_id, progress=None)
+        if fetched:
+            self.emit("models", models=self.model_list())
+        self.emit("status", **self.status())
+        if state == "ready" and (why := llm.on_cpu()):
+            self.emit("error", message=f"The translator runs on the CPU, slower: the GPU could not load it ({why})")
+
+    def status(self) -> dict:
+        translator = self.translator
+        if translator == "ready" and not llm.running():  # the server died under us
+            translator = "error: the language model stopped, press Retry"
+        with self.lock:
+            return {
+                "models": self.models_state,
+                "backend": self.models.backend if self.models else None,
+                "loading": self.loading_text,
+                "translator": translator,
+                "translator_cpu": llm.on_cpu() is not None,  # running, but on the CPU: slower
+                "recording": self.session is not None or self.stopping,
+                "stopping": self.stopping,
+                "started": self.session_started if self.session else None,
+            }
+
+    # ---- devices -------------------------------------------------------------
+
+    def refresh_devices(self) -> None:
+        try:
+            from .audio import list_devices
+            found, speakers, mic = list_devices()
+        except Exception:  # no WASAPI here (PyAudioWPatch is Windows-only)
+            found, speakers, mic = [], None, None
+        with self.lock:
+            self.devices = found
+            self.default_speakers = next((d.label for d in found if d.index == speakers), None)
+            self.default_mic = next((d.label for d in found if d.index == mic), None)
+        self.emit("devices", **self.device_state())
+
+    def device_state(self) -> dict:
+        with self.lock:
+            return {
+                "meeting": [d.label for d in self.devices],
+                "mics": [d.label for d in self.devices if not d.loopback],
+                "default_meeting": self.default_speakers,
+                "default_mic": self.default_mic,
+            }
+
+    def _resolve(self, label, default, what: str):
+        """The device by its saved label, else the default (saying so). Devices are
+        listed afresh first: a headset may have connected since."""
+        with self.lock:
+            found = next((d for d in self.devices if d.label == label), None) if label else None
+            fallback = next((d for d in self.devices if d.label == default), None)
+        if label and found is None and fallback is not None:
+            self.emit("error", message=f"{what} “{label}” is not connected; using {fallback.label}")
+        return found or fallback
+
+    def dictation_mic(self):
+        self.refresh_devices()
+        label = self.settings["mic_device"]
+        return self._resolve(None if label == "off" else label, self.default_mic, "Microphone")
+
+    def models_for_use(self) -> asr.Models:
+        """The models, loaded if needed (dictation, files); `after_use` when done."""
+        with self.lock:
+            if self.unload_timer:
+                self.unload_timer.cancel()
+        return self._ensure_models()
+
+    # ---- meeting -------------------------------------------------------------
+
+    def toggle_meeting(self) -> None:
+        try:
+            if self.status()["recording"]:
+                self.api_stop()
+            else:
+                self.api_start()
+        except Exception as e:
+            self.emit("error", message=str(e))
+
+    def api_start(self) -> dict:
+        with self.lock:
+            if self.session or self.starting:
+                return self.status()
+            if self.stopping:
+                raise RuntimeError("Still saving the previous meeting — try again in a moment")
+            self.starting = True
+            if self.unload_timer:
+                self.unload_timer.cancel()
+        try:
+            return self._start()
+        finally:
+            with self.lock:
+                self.starting = False
+
+    def _start(self) -> dict:
+        models = self._ensure_models()
+        self.refresh_devices()
+        s = self.settings.snapshot()
+        speakers = self._resolve(s["meeting_device"], self.default_speakers, "Meeting audio")
+        if speakers is None:
+            raise RuntimeError("No meeting audio device")
+        mic = None
+        if s["mic_device"] != "off":
+            mic = self._resolve(s["mic_device"], self.default_mic, "Microphone")
+        mic = mic if mic != speakers else None
+
+        from .audio import DeviceCapture, Mixer
+
+        def make_source(feed):
+            if mic is None:
+                return DeviceCapture(speakers, feed)
+            return Mixer(lambda f: DeviceCapture(speakers, f), lambda f: DeviceCapture(mic, f), feed,
+                         lambda: self.emit("error", message=f"No sound from {mic.label}: it is muted, "
+                                           "so your voice is not transcribed. Unmute it or pick another mic."))
+
+        started = time.strftime("%Y-%m-%d %H:%M:%S")
+        recorder = Recorder(self._new_folder(), [
+            f"Subtle meeting {started}",
+            f"Meeting audio: {speakers.label} · My mic: {mic.label if mic else 'off'}",
+            f"Speech: {languages.name(s['speech_language']) or 'auto'} · "
+            f"Translate to: {languages.name(s['target_language']) or 'off'} · "
+            f"Final pass: {catalog.BY_ID[models.final_id].name}",
+            "audio.wav: 16 kHz mono, as the recognizer heard it; times are positions in it",
+        ])
+        try:
+            session = LiveSession(models, make_source, s["speech_language"], s["target_language"],
+                                  partial(self._on_session_event, recorder.id), recorder, s["vocabulary"],
+                                  lambda: self.settings["replacements"])
+            session.start()
+        except Exception:
+            recorder.discard()
+            raise
+        with self.lock:
+            self.session, self.session_started = session, time.time()
+            self.translating = session.translator is not None
+            self.partials.clear()
+            needs_translator = self.translator not in ("loading", "ready")
+        if s["target_language"] and needs_translator:  # retry: the server may be up by now
+            threading.Thread(target=self._prepare_translator, daemon=True).start()
+        self.emit("session", started=True, id=recorder.id, folder=str(recorder.folder))
+        self.emit("status", **self.status())
+        return self.status()
+
+    def api_stop(self) -> dict:
+        with self.lock:
+            session, self.session = self.session, None
+            if session is None:
+                return self.status()
+            self.stopping = True
+        self.emit("status", **self.status())
+        try:
+            session.stop()
+        finally:
+            with self.lock:
+                self.stopping = False
+                self.partials.clear()
+        self.emit("session", started=False, id=session.recorder.id, folder=str(session.recorder.folder))
+        self._apply_retention()
+        self._auto_notes(session.recorder.id)
+        self.after_use()
+        self.emit("status", **self.status())
+        return self.status()
+
+    def _on_session_event(self, session_id: str, kind: str, *a) -> None:
+        with self.lock:
+            if kind == "partial":
+                self.partials[a[0]] = a[1]
+                event = {"stretch": a[0], "text": a[1]}
+            elif kind == "final":
+                self.partials.pop(a[0], None)
+                event = {"stretch": a[0]}
+            elif kind == "sentence":
+                line = {"id": a[0], "session": session_id, "text": a[1], "lang": a[2], "speaker": None,
+                        "translation": "" if self.translating else None,
+                        "at": time.time() - self.session_started}
+                self.lines.append(line)
+                del self.lines[:-KEEP_LINES]
+                event = dict(line)
+            elif kind == "translation":
+                event = {"id": a[0], "text": a[1], "error": a[2]}
+                self._patch_line(a[0], translation=a[1])
+            elif kind == "speaker":
+                event = {"id": a[0], "speaker": a[1]}
+                self._patch_line(a[0], speaker=a[1])
+            else:
+                event = {"message": a[0]}
+        self.emit(kind, **event)
+        if kind == "translation" and a[2] and not llm.running():
+            self.emit("status", **self.status())  # show that translation is down, not just this line
+
+    def _patch_line(self, line_id: int, **fields) -> None:
+        for line in reversed(self.lines):
+            if line["id"] == line_id:
+                line.update(fields)
+                return
+
+    def api_clear(self) -> dict:
+        with self.lock:
+            self.lines.clear()
+        return {}
+
+    # ---- state, settings ------------------------------------------------------
+
+    def api_state(self) -> dict:
+        with self.lock:
+            lines, partials = list(self.lines), dict(self.partials)
+        return {
+            "settings": self.settings.snapshot(),
+            "status": self.status(),
+            "devices": self.device_state(),
+            "models": self.model_list(),
+            "languages": {"speech": languages.SPEECH, "target": languages.TARGET},
+            "translator_model": llm.MODEL.name,
+            "lines": lines,
+            "partials": partials,
+            "sessions": self.session_list(),
+            "platform": sys.platform,
+            "claude": mcp.setup(),  # Settings › Claude
+        }
+
+    def api_settings(self, changes: dict) -> dict:
+        changed = self.settings.update(changes)
+        if "final_model" in changed:
+            self._switch_final()
+        if "unload_after_min" in changed:
+            self._schedule_unload()
+        if "on_top" in changed and self.window:
+            self.window.on_top = bool(changed["on_top"])
+        if "autostart" in changed:
+            from .system import set_autostart
+            set_autostart(bool(changed["autostart"]))
+        self.emit("settings", **self.settings.snapshot())
+        return self.settings.snapshot()
+
+    def api_retry_translator(self) -> dict:
+        def restart():
+            llm.stop()
+            try:  # with the speech models, as everywhere: their idle unload takes it along
+                self.models_for_use()
+                self._prepare_translator()
+            except Exception as e:  # the speech models did not load
+                self.emit("error", message=str(e))
+            finally:
+                self.after_use()
+
+        threading.Thread(target=restart, daemon=True).start()
+        return {}
+
+    def api_devices(self) -> dict:
+        self.refresh_devices()
+        return self.device_state()
+
+    def api_hotkeys_pause(self, paused: bool) -> dict:
+        self.hotkeys_paused = bool(paused)
+        return {}
+
+    # ---- models list, downloads ----------------------------------------------
+
+    def model_list(self) -> list[dict]:
+        with self.lock:
+            downloads = dict(self.downloads)
+        return [{
+            "id": s.id, "name": s.name, "role": s.role, "about": s.about, "ru": s.ru, "en": s.en,
+            "speed": s.speed, "size": s.size, "downloaded": catalog.downloaded(s),
+            "progress": downloads.get(s.id),
+        } for s in catalog.CATALOG if s.role in ("live", "final", "llm")]
+
+    def api_download(self, model_id: str) -> dict:
+        spec = catalog.BY_ID[model_id]
+
+        def run():
+            def progress(done, total):
+                with self.lock:
+                    self.downloads[model_id] = done / max(total, 1)
+                self.emit("download", id=model_id, progress=done / max(total, 1))
+            try:
+                catalog.ensure(spec, progress)
+                error = None
+            except Exception as e:
+                error = str(e)
+            with self.lock:
+                self.downloads.pop(model_id, None)
+            self.emit("download", id=model_id, progress=None, error=error)
+            self.emit("models", models=self.model_list())
+
+        threading.Thread(target=run, daemon=True).start()
+        return {}
+
+    def api_delete_model(self, model_id: str) -> dict:
+        spec = catalog.BY_ID[model_id]
+        with self.lock:
+            loaded = self.models.final_id if self.models else None
+        if spec.role != "final" or model_id in (self.settings["final_model"], loaded):
+            raise RuntimeError("This model is in use")
+        catalog.delete(spec)
+        self.emit("models", models=self.model_list())
+        return {}
+
+    # ---- history -------------------------------------------------------------
+
+    @staticmethod
+    def sessions_dir() -> Path:
+        return catalog.data_dir() / "sessions"
+
+    def _new_folder(self, suffix: str = "") -> Path:
+        base = self.sessions_dir() / (time.strftime("%Y-%m-%d_%H-%M-%S") + suffix)
+        folder, n = base, 2
+        while folder.exists():
+            folder, n = base.with_name(f"{base.name}-{n}"), n + 1
+        return folder
+
+    def session_list(self) -> list[dict]:
+        return [{"name": s["id"], "path": s["folder"], "minutes": s["minutes"], "preview": s["preview"],
+                 "kind": s["kind"], "title": s["title"], "hidden": s["hidden"]} for s in store.list_sessions(200)]
+
+    def api_sessions(self) -> list[dict]:
+        return self.session_list()
+
+    def api_search(self, query: str) -> list[dict]:
+        return store.search(query, 100)
+
+    def api_session(self, session: str) -> dict:
+        """One session for its own view: the row with its notes, and its sentences as Feed lines."""
+        s = store.get_session(session)
+        if s is None:
+            raise LookupError("This recording is gone")
+        sentences = s.pop("sentences")
+        if s["duration_s"] is None:  # still running, or cut short by a crash
+            s["duration_s"] = max((x["end_s"] for x in sentences), default=0)
+        s["lines"] = [{"id": x["sid"], "at": x["start_s"], "lang": x["lang"], "text": x["text"],
+                       "translation": x["translation"],  # None: shown alone, as in a live meeting without one
+                       "speaker": int(x["speaker"]) if (x["speaker"] or "").isdigit() else x["speaker"]}
+                      for x in sentences]
+        return s
+
+    def api_set_hidden(self, session: str, hidden: bool) -> dict:
+        """Hidden sessions stay out of Claude's reach (subtle/mcp.py)."""
+        store.set_hidden(session, hidden)
+        self.emit("sessions", sessions=self.session_list())
+        return {"hidden": bool(hidden)}
+
+    def api_add_to_claude_desktop(self) -> dict:
+        return mcp.add_to_desktop()
+
+    def api_open_sessions(self) -> dict:
+        folder = self.sessions_dir()
+        folder.mkdir(parents=True, exist_ok=True)
+        if sys.platform == "win32":
+            os.startfile(folder)
+        return {"path": str(folder)}
+
+    def api_open(self, path: str) -> dict:
+        target = Path(path).resolve()
+        if self.sessions_dir().resolve() not in (target, *target.parents):
+            raise PermissionError("Only recordings can be opened")
+        if sys.platform == "win32":
+            os.startfile(target)
+        return {}
+
+    def api_delete_session(self, path: str) -> dict:
+        target = Path(path).resolve()
+        if target.parent != self.sessions_dir().resolve():
+            raise PermissionError("Only recordings can be deleted")
+        self._remove(target.name)
+        self.emit("sessions", sessions=self.session_list())
+        return {}
+
+    def _apply_retention(self) -> None:
+        if keep := self.settings["keep_sessions"]:
+            for old in store.list_sessions()[keep:]:
+                try:
+                    self._remove(old["id"])
+                except OSError:
+                    pass  # a file in it is open: the next session retries
+        self.emit("sessions", sessions=self.session_list())
+
+    def _remove(self, session_id: str) -> None:
+        """The folder first: if Windows keeps a file in it open, the session stays listed
+        whole instead of coming back half-deleted with the next start's import.
+        A session still being recorded is refused the same way, on any system."""
+        if session_id in Recorder.running:
+            raise PermissionError("This recording is still running: delete it once it has ended")
+        folder = self.sessions_dir() / session_id
+        if folder.exists():
+            shutil.rmtree(folder)
+        store.delete_session(session_id)
+
+    # ---- after-call notes ---------------------------------------------------------
+
+    def api_notes(self, session: str, regenerate: bool = False) -> dict:
+        """The session's notes (notes.py) if it has them and `regenerate` is off;
+        otherwise they are written in the background: {"state": "working"} now,
+        a "notes" event when done."""
+        with self.lock:
+            if session in self.notes_queue:
+                return {"state": "working"}
+            recording = {"meeting": bool(self.session or self.starting or self.stopping),
+                         "file": bool(self.file_job and self.file_job.is_alive())}
+        s = store.get_session(session)
+        if s is None:
+            raise LookupError("This recording is gone")
+        # Unfinished while one of its kind records: that one, most likely (a crash leaves one
+        # unfinished too). Its notes come when it ends.
+        if s["duration_s"] is None and recording.get(s["kind"]):
+            raise RuntimeError("Notes come when the recording ends")
+        if s["notes"] and not regenerate:
+            return s["notes"]
+        if not notes.enough(s["sentences"]):
+            raise RuntimeError("Too little was said for notes")
+        self._write_notes(session)
+        return {"state": "working"}
+
+    def _auto_notes(self, session: str) -> None:
+        """Notes on a meeting or file that just ended, unless next to nothing was said."""
+        s = store.get_session(session)
+        if not self.closing and s is not None and notes.enough(s["sentences"]):
+            self._write_notes(session)
+
+    def _write_notes(self, session: str) -> None:
+        """Queue the session for notes. One is written at a time, so live
+        translation always keeps one of the language model's two slots."""
+        with self.lock:
+            if session in self.notes_queue:
+                return
+            self.notes_queue.append(session)
+            if self.unload_timer:  # the language model must stay up until the queue is done
+                self.unload_timer.cancel()
+        self.emit("notes", session=session, state="working", notes=None, error=None)
+        with self.lock:
+            if self.notes_job is None:
+                self.notes_job = threading.Thread(target=self._notes_worker, name="notes", daemon=True)
+                self.notes_job.start()
+
+    def _notes_worker(self) -> None:
+        while True:
+            with self.lock:
+                if self.closing:  # the language model goes: no relaunching it; api_notes catches up later
+                    self.notes_queue.clear()
+                if not self.notes_queue:
+                    self.notes_job = None  # under the lock: the next _write_notes starts a new worker
+                    break
+                session = self.notes_queue[0]
+            self._notes_for(session)
+            with self.lock:
+                self.notes_queue.pop(0)
+        self.after_use()
+
+    def _notes_for(self, session: str) -> None:
+        try:
+            s = store.get_session(session)
+            if s is None:
+                raise LookupError("This recording is gone")
+            self.models_for_use()  # the language model is loaded and unloaded with the speech models
+            if not llm.running():  # unloaded while idle, or it failed to start before
+                self._prepare_translator()
+                if not llm.running():
+                    raise RuntimeError(f"The language model is not available: {self.translator}")
+            made = notes.generate(s["sentences"], self.settings["target_language"])
+            store.set_notes(session, made)
+        except Exception as e:
+            self.emit("notes", session=session, state="error", notes=None, error=str(e))
+            return
+        self.emit("notes", session=session, state="ready", notes=made, error=None)
+        folder = Path(s["folder"])
+        if folder.is_dir():  # not recreated if it was deleted meanwhile: the next start would import it
+            title = s["about"].split("\n")[0] or session
+            try:
+                (folder / "notes.md").write_text(notes.markdown(made, title), encoding="utf-8")
+            except Exception as e:  # the notes are saved all the same; only their copy beside the audio is missing
+                self.emit("error", message=f"notes.md not written: {e}")
+
+    # ---- corrections --------------------------------------------------------------
+
+    def api_edit_sentence(self, session: str, sid: int, text: str) -> dict:
+        """The user corrected a line: save it, translate it (again) if its session is
+        translated, and propose the rule that would have made the correction (rules.propose).
+        Saved unchanged, a line without its translation (it failed, or is still on its way
+        in a running session) is translated now. Other views hear of it as an "edited" event."""
+        text = " ".join(text.split())
+        if not text:
+            raise ValueError("A line can't be empty")
+        s = store.get_session(session)
+        old = next((x for x in s["sentences"] if x["sid"] == sid), None) if s else None
+        if old is None:
+            raise LookupError("This line is gone")
+        changed = text != old["text"]
+        if changed:
+            store.set_text(session, sid, text)  # from now on a translation of the old text is not kept
+        translation, error = old["translation"], None
+        target = _translated_to(s["about"])  # None: translation was off, or an older header doesn't say
+        if translation is not None:
+            target = target or self.settings["target_language"]
+        elif target and languages.base(old["lang"]) == languages.base(target):
+            target = None  # said in that language: nothing to translate, as in the meeting
+        if target and (changed or translation is None):
+            try:
+                translation = self._translate(text, old["lang"], target)
+            except Exception as e:  # the old translation is of the old text: none is better
+                translation, error = None, f"Not translated: {e}. To try again, click the line and press Enter"
+            store.set_translation(session, sid, translation, text)
+        if changed or translation != old["translation"]:
+            with self.lock:
+                for line in self.lines:
+                    if line.get("session") == session and line["id"] == sid:
+                        line.update(text=text, translation=translation)
+            self.emit("edited", session=session, id=sid, text=text, translation=translation)
+            self._export(session)
+        rule = rules.propose(old["text"], text)
+        if rule and rules.apply(rule["from"], self.settings["replacements"]) == rule["to"]:
+            rule = None  # a correction does this already
+        return {"text": text, "translation": translation, "rule": rule, "error": error}
+
+    def api_add_rule(self, rule: dict) -> dict:
+        """Add a correction {"from", "to"}; it replaces one for the same phrase."""
+        return self.api_settings({"replacements": rules.add(self.settings["replacements"], rule["from"], rule["to"])})
+
+    def _translate(self, text: str, lang: str | None, target: str) -> str | None:
+        """One sentence as the meeting's translator would put it (None: it is in `target`
+        already), starting the language model if it was unloaded meanwhile."""
+        if not llm.running():  # it comes and goes with the speech models, as for notes
+            self.models_for_use()
+            try:
+                self._prepare_translator()
+            finally:
+                self.after_use()
+        result = translate.translate(text, lang, target, terms=self.settings["vocabulary"])
+        return None if SequenceMatcher(None, text.lower(), result.lower()).ratio() >= 0.8 else result
+
+    def _export(self, session: str) -> None:
+        """Write a finished session's transcript.md again (a running one writes it when it ends)."""
+        s = store.get_session(session)
+        if s and s["duration_s"] is not None and Path(s["folder"]).is_dir():
+            text = markdown(s["about"].split("\n"), s["sentences"])
+            (Path(s["folder"]) / "transcript.md").write_text(text, encoding="utf-8")
+
+    # ---- files ----------------------------------------------------------------
+
+    def api_pick_file(self):
+        if self.pick_file is None:
+            raise RuntimeError("Choosing a file needs the Subtle window")
+        return self.pick_file()
+
+    def api_transcribe_file(self, path: str) -> dict:
+        from .files import transcribe_file
+
+        source = Path(path)
+        if not source.is_file():
+            raise FileNotFoundError(path)
+        with self.lock:
+            if self.file_job and self.file_job.is_alive():
+                raise RuntimeError("A file is already being transcribed")
+            s = self.settings.snapshot()
+            folder = self._new_folder("_file")
+
+            def run():
+                self.emit("file", started=True, name=source.name)
+                try:
+                    transcribe_file(str(source), self.models_for_use(), s["speech_language"],
+                                    s["target_language"], s["vocabulary"], folder,
+                                    lambda kind, **data: self.emit(kind, **data), s["replacements"])
+                    self.emit("file", done=True, progress=1.0)
+                    self._auto_notes(folder.name)
+                except Exception as e:
+                    self.emit("file", done=True, error=str(e))
+                self._apply_retention()
+                me = threading.current_thread()  # after_use once this job has ended
+                threading.Thread(target=lambda: (me.join(), self.after_use()), daemon=True).start()
+
+            self.file_job = threading.Thread(target=run, name="file", daemon=True)
+            self.file_job.start()
+        return {}
+
+    def shutdown(self) -> None:
+        self.closing = True  # notes need the language model, which stops below; api_notes catches up later
+        if self.session:
+            self.api_stop()
+        with self.lock:
+            if self.unload_timer:
+                self.unload_timer.cancel()
+        llm.stop()
+
+
+def _translated_to(about: str) -> str | None:
+    """The language a session was translated into, from its header ("… · Translate to: Russian · …")."""
+    found = re.search(r"Translate to: ([^·\n]+)", about)
+    named = found[1].strip() if found else None
+    return next((code for code, name in languages.TARGET.items() if named in (code, name)), None)

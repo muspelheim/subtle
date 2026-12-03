@@ -1,0 +1,79 @@
+import json
+
+import pytest
+
+from subtle import models, store
+from subtle.controller import Controller
+
+
+@pytest.fixture(autouse=True)
+def data(tmp_path, monkeypatch):
+    monkeypatch.setattr(models, "data_dir", lambda: tmp_path)
+    monkeypatch.setenv("APPDATA", str(tmp_path / "AppData"))  # never a real Claude config
+    return tmp_path
+
+
+def test_session_lines_are_what_the_feed_draws():
+    store.create_session("2026-12-01_10-00-00", "meeting", "2026-12-01T10:00:00", "Subtle meeting", "/s/a")
+    store.add_sentence("2026-12-01_10-00-00", 7, 1.5, 4.0, "Привет", "ru-RU", "me", "Hi")
+    store.add_sentence("2026-12-01_10-00-00", 8, 5.0, 9.5, "Fine", "en-US", 3)
+    store.add_sentence("2026-12-01_10-00-00", 9, 10.0, 12.0, "Hm")
+    store.set_notes("2026-12-01_10-00-00", {"version": 1, "summary": "Ok"})
+    c = Controller()
+
+    s = c.call("session", {"session": "2026-12-01_10-00-00"})
+    assert s["lines"] == [
+        {"id": 7, "at": 1.5, "lang": "ru-RU", "text": "Привет", "translation": "Hi", "speaker": "me"},
+        {"id": 8, "at": 5.0, "lang": "en-US", "text": "Fine", "translation": None, "speaker": 3},
+        {"id": 9, "at": 10.0, "lang": None, "text": "Hm", "translation": None, "speaker": None}]
+    assert s["duration_s"] == 12.0  # unfinished: up to the last sentence
+    assert s["notes"] == {"version": 1, "summary": "Ok"} and s["hidden"] is False and s["folder"] == "/s/a"
+    store.finish_session("2026-12-01_10-00-00", 61.0)
+    assert c.api_session("2026-12-01_10-00-00")["duration_s"] == 61.0
+    with pytest.raises(LookupError):
+        c.api_session("gone")
+
+
+def test_hide_from_claude():
+    store.create_session("a", "meeting", "2026-12-01T10:00:00", "Subtle meeting", "/s/a")
+    c = Controller()
+    events = []
+    c.listeners.append(events.append)
+    assert c.api_set_hidden("a", True) == {"hidden": True}
+    assert store.get_session("a")["hidden"] is True
+    assert events[-1]["type"] == "sessions" and events[-1]["sessions"][0]["hidden"] is True
+    assert c.api_set_hidden("a", False) == {"hidden": False} and not c.api_sessions()[0]["hidden"]
+
+
+def test_claude_settings(data):
+    c = Controller()
+    assert c.settings["claude_access"] is False  # opt-in
+    c.api_settings({"claude_access": True})
+    assert json.loads((data / "settings.json").read_text(encoding="utf-8"))["claude_access"] is True
+
+    setup = c.api_state()["claude"]
+    assert setup["desktop"] == str(data / "AppData" / "Claude" / "claude_desktop_config.json")
+    assert setup["code"][0][1].startswith("claude mcp add subtle --scope user")
+    result = c.api_add_to_claude_desktop()
+    assert result["changed"] and "subtle" in json.loads(open(setup["desktop"], encoding="utf-8").read())["mcpServers"]
+
+
+def test_a_dead_language_model_shows_in_the_status(monkeypatch):
+    from subtle import llm
+
+    c = Controller()
+    c.translator = "ready"
+    monkeypatch.setattr(llm, "running", lambda: True)
+    assert c.status()["translator"] == "ready"
+    monkeypatch.setattr(llm, "running", lambda: False)  # llama-server crashed mid-meeting
+    assert c.status()["translator"].startswith("error:")
+
+
+def test_a_translator_on_the_cpu_says_so_in_the_status(monkeypatch):
+    from subtle import llm
+
+    c = Controller()
+    monkeypatch.setattr(llm, "on_cpu", lambda: None)
+    assert c.status()["translator_cpu"] is False
+    monkeypatch.setattr(llm, "on_cpu", lambda: "ggml_vulkan: out of memory")  # fell back from the GPU
+    assert c.status()["translator_cpu"] is True

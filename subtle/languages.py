@@ -1,0 +1,40 @@
+"""Languages the ASR model hears and the translator writes."""
+
+# Nemotron 3.5 ASR Streaming locales (the 32 its card lists as supported).
+SPEECH = {
+    "ar-AR": "Arabic", "bg-BG": "Bulgarian", "cs-CZ": "Czech", "da-DK": "Danish",
+    "de-DE": "German", "en-GB": "English (UK)", "en-US": "English (US)",
+    "es-ES": "Spanish (Spain)", "es-US": "Spanish (US)", "et-EE": "Estonian",
+    "fi-FI": "Finnish", "fr-CA": "French (Canada)", "fr-FR": "French",
+    "hi-IN": "Hindi", "hr-HR": "Croatian", "hu-HU": "Hungarian", "it-IT": "Italian",
+    "ja-JP": "Japanese", "ko-KR": "Korean", "nb-NO": "Norwegian", "nl-NL": "Dutch",
+    "pl-PL": "Polish", "pt-BR": "Portuguese (Brazil)", "pt-PT": "Portuguese",
+    "ro-RO": "Romanian", "ru-RU": "Russian", "sk-SK": "Slovak", "sv-SE": "Swedish",
+    "tr-TR": "Turkish", "uk-UA": "Ukrainian", "vi-VN": "Vietnamese", "zh-CN": "Chinese",
+}
+
+# Translation targets, by ISO 639-1 code (Gemma 4 was trained on 140+ languages).
+TARGET = {
+    "ar": "Arabic", "bg": "Bulgarian", "cs": "Czech", "da": "Danish", "de": "German",
+    "el": "Greek", "en": "English", "es": "Spanish", "et": "Estonian", "fi": "Finnish",
+    "fr": "French", "he": "Hebrew", "hi": "Hindi", "hr": "Croatian", "hu": "Hungarian",
+    "id": "Indonesian", "it": "Italian", "ja": "Japanese", "ko": "Korean",
+    "lt": "Lithuanian", "lv": "Latvian", "nb": "Norwegian", "nl": "Dutch",
+    "pl": "Polish", "pt": "Portuguese", "ro": "Romanian", "ru": "Russian",
+    "sk": "Slovak", "sl": "Slovenian", "sr": "Serbian", "sv": "Swedish", "th": "Thai",
+    "tr": "Turkish", "uk": "Ukrainian", "vi": "Vietnamese", "zh-Hans": "Chinese",
+}
+
+
+def base(code: str | None) -> str | None:
+    """'ru-RU' -> 'ru', 'zh-CN' / 'zh-Hans' -> 'zh'."""
+    return code.split("-")[0].lower() if code else None
+
+
+def name(code: str | None) -> str | None:
+    """English name of a speech locale or a target code."""
+    if not code:
+        return None
+    if code in SPEECH:
+        return SPEECH[code].split(" (")[0]
+    return TARGET.get(code) or TARGET.get(base(code))

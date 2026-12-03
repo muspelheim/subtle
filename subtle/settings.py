@@ -1,0 +1,70 @@
+"""User settings, kept as JSON next to the models."""
+
+from __future__ import annotations
+
+import json
+import threading
+
+from . import models
+
+DEFAULTS = {
+    # Meeting
+    "meeting_device": None,      # device label; None = the default speakers
+    "mic_device": None,          # device label; None = Windows' default mic, "off" = none
+    "speech_language": None,     # locale such as "en-US"; None = detect
+    "target_language": "ru",     # translation target; None = transcribe only
+    # Dictation
+    "dictation_language": None,
+    "dictation_target": "en",    # None = paste what was said
+    "dictation_mode": "hold",    # "hold" the hotkey, or "toggle" it
+    "dictation_overlay": True,   # the on-screen pill while listening and working
+    "dictation_style": "polish",  # "polish": the language model tidies it up (and translates); "exact": as said
+    # Models
+    "final_model": models.DEFAULT_FINAL,
+    "vocabulary": [],
+    "replacements": [],          # [{"from": "cloud code", "to": "Claude Code"}]: corrections (rules.py)
+    "unload_after_min": 15,      # free the GPU after this long unused; 0 = never
+    # Hotkeys. Dictation: Ctrl+Space is Handy's, Ctrl+Alt+Space the Claude app's.
+    "hotkey_meeting": "<ctrl>+<alt>+m",
+    "hotkey_dictation": "<ctrl>+<shift>+<space>",
+    # App
+    "tray": True,
+    "start_hidden": False,
+    "autostart": False,
+    "keep_sessions": 0,          # 0 = keep every recording
+    "on_top": False,
+    # Claude
+    "claude_access": False,      # the MCP server (subtle/mcp.py) answers Claude only when on
+}
+
+
+class Settings:
+    def __init__(self):
+        self.file = models.data_dir() / "settings.json"
+        self.lock = threading.Lock()
+        self.values = dict(DEFAULTS)
+        try:
+            saved = json.loads(self.file.read_text(encoding="utf-8"))
+            self.values.update({k: v for k, v in saved.items() if k in DEFAULTS})
+        except (OSError, ValueError):
+            pass
+
+    def __getitem__(self, key):
+        with self.lock:
+            return self.values[key]
+
+    def update(self, changes: dict) -> dict:
+        """Apply the known keys of `changes`, save, and return what changed."""
+        with self.lock:
+            changed = {k: v for k, v in changes.items() if k in DEFAULTS and self.values[k] != v}
+            self.values.update(changed)
+            self.file.parent.mkdir(parents=True, exist_ok=True)
+            part = self.file.with_suffix(".part")  # write then swap: a crash keeps the old file
+            chosen = {k: v for k, v in self.values.items() if v != DEFAULTS[k]}  # new defaults reach everyone
+            part.write_text(json.dumps(chosen, ensure_ascii=False, indent=2), encoding="utf-8")
+            part.replace(self.file)
+            return changed
+
+    def snapshot(self) -> dict:
+        with self.lock:
+            return dict(self.values)

@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Subtle</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-meeting" viewBox="0 0 24 24"><path d="M3 14v-2a9 9 0 0 1 18 0v2"/><path d="M21 15a2 2 0 0 1-2 2h-1a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h3zM3 15a2 2 0 0 0 2 2h1a1 1 0 0 0 1-1v-3a1 1 0 0 0-1-1H3z"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></symbol>
+  <symbol id="i-models" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5M9 3h6l-1 6 4 4v2H6v-2l4-4z"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.9-4M4 4v4h4M4 13a8 8 0 0 0 14.9 4M20 20v-4h-4"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+  <symbol id="i-notes" viewBox="0 0 24 24"><path d="M6 3h9l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M9 10h6M9 14h6M9 18h3"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/></symbol>
+</svg>
+
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand"><span class="logo"></span>Subtle</div>
+    <nav id="nav">
+      <button data-view="meeting" class="active"><svg><use href="#i-meeting"/></svg>Meeting<span class="rec-dot" hidden></span></button>
+      <button data-view="dictation"><svg><use href="#i-mic"/></svg>Dictation</button>
+      <button data-view="files"><svg><use href="#i-file"/></svg>Files</button>
+      <button data-view="history"><svg><use href="#i-history"/></svg>History</button>
+      <div class="nav-sep"></div>
+      <button data-view="models"><svg><use href="#i-models"/></svg>Models</button>
+      <button data-view="settings"><svg><use href="#i-settings"/></svg>Settings</button>
+    </nav>
+    <div class="side-status" id="side-status"></div>
+  </aside>
+
+  <main>
+    <!-- Meeting -->
+    <section class="view" id="view-meeting">
+      <header class="toolbar">
+        <button class="record" id="record"><span class="dot"></span><span class="label">Start</span></button>
+        <span class="timer" id="timer"></span>
+        <div class="fields">
+          <label class="field"><span>Meeting</span><select id="meeting-device"></select></label>
+          <label class="field"><span>My mic</span><select id="mic-device"></select></label>
+          <label class="field"><span>Speech</span><select id="speech-language"></select></label>
+          <svg class="arrow"><use href="#i-arrow"/></svg>
+          <label class="field"><span>Translate to</span><select id="target-language"></select></label>
+        </div>
+        <button class="icon-btn" id="pin" title="Keep the window on top"><svg><use href="#i-pin"/></svg></button>
+      </header>
+      <div class="meeting-notes" id="meeting-notes" hidden></div>
+      <div class="feed-wrap">
+        <div class="feed" id="feed"></div>
+        <button class="jump" id="jump" hidden><svg><use href="#i-down"/></svg>Latest</button>
+      </div>
+      <footer class="statusbar" id="statusbar"></footer>
+    </section>
+
+    <!-- Dictation -->
+    <section class="view" id="view-dictation" hidden>
+      <div class="page">
+        <h1>Dictation</h1>
+        <p class="lead">Hold the hotkey, speak, let go: the text is typed into whatever window has focus, polished and translated if you like.</p>
+        <div class="dictation-card" id="dictation-card">
+          <div class="dictation-state" id="dictation-state">Ready</div>
+          <div class="kbd-row"><span class="kbd" id="dictation-hotkey"></span><span class="dim" id="dictation-mode-label"></span></div>
+          <div class="fields wide">
+            <label class="field"><span>I speak</span><select id="dictation-language"></select></label>
+            <svg class="arrow"><use href="#i-arrow"/></svg>
+            <label class="field"><span>Type it in</span><select id="dictation-target"></select></label>
+            <label class="field" title="Polished: grammar fixed, fillers and false starts gone. Word for word: as said."><span>Style</span><select id="dictation-style"></select></label>
+          </div>
+        </div>
+        <h2>Recent</h2>
+        <div class="list" id="dictation-list"><div class="empty">Nothing dictated yet.</div></div>
+      </div>
+    </section>
+
+    <!-- Files -->
+    <section class="view" id="view-files" hidden>
+      <div class="page">
+        <h1>Files</h1>
+        <p class="lead">A recorded meeting or interview, at the best quality: the final model over every pause-to-pause stretch, speakers over the whole file, translation.</p>
+        <div class="drop" id="drop">
+          <svg><use href="#i-file"/></svg>
+          <div><b>Choose an audio or video file</b><br><span class="dim">mp4, m4a, mp3, wav, webm, mkv…</span></div>
+          <button class="btn primary" id="pick-file">Choose file</button>
+        </div>
+        <div class="fields wide files-langs">
+          <label class="field"><span>Speech</span><select id="file-language"></select></label>
+          <svg class="arrow"><use href="#i-arrow"/></svg>
+          <label class="field"><span>Translate to</span><select id="file-target"></select></label>
+        </div>
+        <div class="job" id="file-job" hidden>
+          <div class="job-head"><b id="file-name"></b><span class="dim" id="file-stage"></span></div>
+          <div class="bar"><i id="file-bar"></i></div>
+        </div>
+        <div class="feed static" id="file-feed"></div>
+      </div>
+    </section>
+
+    <!-- History -->
+    <section class="view" id="view-history" hidden>
+      <div class="page">
+        <div class="page-head"><h1>History</h1><button class="btn" id="open-sessions"><svg><use href="#i-folder"/></svg>Open folder</button></div>
+        <p class="lead">Every meeting and file: <code>audio.wav</code> as the recognizer heard it and <code>transcript.md</code> with speakers and translation.</p>
+        <label class="search"><svg><use href="#i-search"/></svg><input type="search" id="history-search" placeholder="Search what was said, in Russian or English" autocomplete="off" spellcheck="false"></label>
+        <div class="list" id="search-results" hidden></div>
+        <div class="list" id="history-list"></div>
+      </div>
+    </section>
+
+    <!-- Session: one meeting or file, opened from History -->
+    <section class="view" id="view-session" hidden>
+      <div class="page" id="session-page">
+        <button class="back" id="session-back"><svg><use href="#i-back"/></svg>History</button>
+        <div class="session-head">
+          <div class="session-title"><h1 id="session-title"></h1><div class="dim" id="session-meta"></div></div>
+          <div class="session-acts">
+            <span class="switch" title="Claude cannot list, search or read a hidden recording">Hide from Claude<button class="toggle" id="session-hidden"></button></span>
+            <button class="btn small" id="session-folder"><svg><use href="#i-folder"/></svg>Open folder</button>
+            <button class="btn small danger" id="session-delete"><svg><use href="#i-trash"/></svg><span>Delete</span></button>
+          </div>
+        </div>
+        <div id="session-notes"></div>
+        <h2>Transcript</h2>
+        <div class="feed static" id="session-feed"></div>
+      </div>
+    </section>
+
+    <!-- Models -->
+    <section class="view" id="view-models" hidden>
+      <div class="page">
+        <h1>Models</h1>
+        <p class="lead">Nemotron shows live text while people speak. When a stretch of speech ends, the <b>final model</b> listens to it again: that text is what gets translated, attributed to speakers and saved. Grades are Handy’s, for Russian and English.</p>
+        <div class="table" id="model-list"></div>
+      </div>
+    </section>
+
+    <!-- Settings -->
+    <section class="view" id="view-settings" hidden>
+      <div class="page" id="settings-page"></div>
+    </section>
+  </main>
+</div>
+<div class="toast" id="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
