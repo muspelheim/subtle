@@ -84,11 +84,15 @@ class LiveSession:
 
     With a `recorder`, the session's audio and transcript are saved too.
     `replacements()` gives the corrections (rules.py) for each final sentence:
-    asked every time, so one added mid-meeting applies at once.
+    asked every time, so one added mid-meeting applies at once. The models load
+    on the session's threads as they need them; `translator_ready()` returns once
+    the language model is up, and translations wait for it.
     """
 
     def __init__(self, models, make_source, language, target, on_event,
-                 recorder: Recorder | None = None, vocabulary=(), replacements=lambda: ()):
+                 recorder: Recorder | None = None, vocabulary=(), replacements=lambda: (),
+                 translator_ready=lambda: None):
+        self.translator_ready = translator_ready
         self.recorder = recorder
         self.replacements = replacements
         self.vocabulary = tuple(vocabulary)
@@ -109,7 +113,7 @@ class LiveSession:
         self.spoken = time.monotonic()  # when the last live text or sentence came
         self.closed = threading.Event()
         self.diarizer = Diarizer(
-            models.diar,
+            lambda: models.diar,  # loaded on the diarizer's thread: the meeting starts at once
             on_speaker=lambda i, n: on_event("speaker", i, n),
             on_error=lambda msg: on_event("error", msg),
         )
@@ -193,7 +197,8 @@ class LiveSession:
             raise
         if self.target:
             self.translator = Translator(
-                self.target, lambda i, t, e: self.on_event("translation", i, t, e), self.vocabulary
+                self.target, lambda i, t, e: self.on_event("translation", i, t, e), self.vocabulary,
+                self.translator_ready,
             )
         self.diarizer.start()
         self.asr.start()

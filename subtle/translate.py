@@ -57,12 +57,15 @@ def prepare(progress=lambda spec, done, total: None) -> str | None:
 
 
 class Translator:
-    """Translates sentences one at a time on its own thread, in arrival order."""
+    """Translates sentences one at a time on its own thread, in arrival order.
+    `ready()` returns once the language model is up (or failed to come up): the
+    sentences wait for it instead of failing."""
 
-    def __init__(self, target: str, on_result, terms=()):
+    def __init__(self, target: str, on_result, terms=(), ready=lambda: None):
         self.target = target          # e.g. "ru", "zh-Hans"
         self.on_result = on_result    # on_result(sentence_id, text | None, error | None)
         self.terms = tuple(terms)     # the user's vocabulary
+        self.ready = ready
         self.jobs: queue.Queue = queue.Queue()
         self.earlier: deque[str] = deque(maxlen=CONTEXT)
         self.thread = threading.Thread(target=self._run, name="translator", daemon=True)
@@ -75,6 +78,7 @@ class Translator:
         self.jobs.put(None)
 
     def _run(self) -> None:
+        self.ready()
         while (job := self.jobs.get()) is not None:
             sentence_id, text, lang = job
             # Context helps a whole sentence; a fragment cut from run-on speech

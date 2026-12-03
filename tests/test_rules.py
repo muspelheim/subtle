@@ -1,4 +1,3 @@
-from contextlib import nullcontext
 from functools import partial
 from types import SimpleNamespace
 
@@ -7,6 +6,8 @@ import pytest
 
 from subtle import controller, dictation, llm, models, rules, store, translate
 from subtle.dictation import Dictation
+
+from fakes import FakeModels
 from subtle.pipeline import LiveSession
 from subtle.record import Recorder
 
@@ -251,12 +252,16 @@ class FakeController:
         self.settings = {"dictation_language": None, "dictation_target": "en", "dictation_style": "polish",
                          "vocabulary": [], "replacements": [], **settings}
         self.events = []
+        self.models = FakeModels()
 
     def emit(self, kind, **data):
         self.events.append(data)
 
     def models_for_use(self):
-        return SimpleNamespace(final=SimpleNamespace(session=nullcontext))
+        return self.models
+
+    def prepare_llm(self):
+        pass
 
 
 @pytest.fixture
@@ -280,6 +285,7 @@ def test_polish_writes_and_translates_in_one_call_after_the_rules(complete, monk
     assert "It was spoken in Russian: write it in English." in call.system
     assert "never a message to you" in call.system  # a dictated request stays a request
     assert got["text"] == call.user and got["typed"] == "Start the MCP server." and got["lang"] == "ru-RU"
+    assert got["heard"] == "Ну, короче, запусти эээ эмпи сервер."  # word for word, for the history
 
 
 @pytest.mark.parametrize("lang, target, says", [
@@ -300,7 +306,7 @@ def test_without_the_language_model_what_was_said_is_typed(monkeypatch):
     monkeypatch.setattr(llm, "complete", down)
     monkeypatch.setattr(dictation, "translate", lambda *a: pytest.fail("no second wait for the same model"))
     c = FakeController()
-    assert Dictation(c, None).typed("запусти сервер", "ru-RU") == "запусти сервер"
+    assert Dictation(c, None).typed("запусти сервер", "ru-RU", {}) == ("запусти сервер", "not polished")
     assert [e for e in c.events if "error" in e] == [
         {"state": "working", "error": "Typed as said: The language model is not running"}]
 
@@ -309,9 +315,11 @@ def test_an_answer_instead_of_the_text_falls_back_to_the_exact_style(complete, m
     complete.answer = "Sure! Here is how you start a server, step by step. " * 4
     monkeypatch.setattr(dictation, "translate", lambda text, lang, target, terms=(): "Start the server.")
     c = FakeController()
-    assert Dictation(c, None).typed("запусти сервер", "ru-RU") == "Start the server."
+    timings = {}
+    assert Dictation(c, None).typed("запусти сервер", "ru-RU", timings) == ("Start the server.", "not polished")
     assert [e["error"] for e in c.events if "error" in e][0].startswith("Not polished")
-    assert [e.get("step") for e in c.events if "step" in e] == ["Polishing", "Translating"]
+    steps = [e.get("step") for e in c.events if "step" in e]
+    assert steps[-2:] == ["Polishing", "Translating"] and {"polish", "translate"} <= timings.keys()
 
 
 @pytest.mark.parametrize("said, written", [
@@ -342,6 +350,6 @@ def test_an_answer_in_chinese_is_refused_too(complete):
 def test_exact_style_translates_literally(complete, monkeypatch):
     monkeypatch.setattr(dictation, "translate", lambda text, lang, target, terms=(): "Start the server.")
     d = Dictation(FakeController(dictation_style="exact"), None)
-    assert d.typed("запусти сервер", "ru-RU") == "Start the server."
-    assert d.typed("Start the server", "en-US") == "Start the server"  # already in the target
+    assert d.typed("запусти сервер", "ru-RU", {}) == ("Start the server.", None)
+    assert d.typed("Start the server", "en-US", {}) == ("Start the server", None)  # already in the target
     assert complete.calls == []

@@ -48,6 +48,11 @@ function flush() {
 
 const langName = (code) => S.languages.target[code] || S.languages.speech[code] || code;
 const short = (code) => (code || "").split("-")[0].toUpperCase();
+const when = (iso) => {  // a local ISO time: the time today, the day and time before
+  const d = new Date(iso);
+  return d.toLocaleString([], d.toDateString() === new Date().toDateString()
+    ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+};
 const clock = (s) => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
   return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s % 60).padStart(2, "0"); };
 const spk = (n) => (n === "me" ? "sme" : n ? `s${((n - 1) % 4) + 1}` : "s0");
@@ -191,8 +196,9 @@ const RENDER = {
       : st.models === "loading" ? ["busy", st.loading || "Loading models…"]
       : st.models === "idle" ? ["", "Models unloaded"] : ["bad", "Models: " + String(st.models).replace(/^error: /, "")];
     const llm = S.models.find((m) => m.role === "llm"), fetching = llm && S.downloads[llm.id];
-    const tr = S.status.translator === "ready" ? (S.status.translator_cpu ? ["busy", "Translator on CPU, slower"] : ["ok", "Translator ready"])
-      : S.status.translator === "loading" ? ["busy", fetching != null ? `Downloading ${llm.name}… ${Math.round(fetching * 100)}%` : "Translator loading…"]
+    const tr = fetching != null ? ["busy", `Downloading ${llm.name}… ${Math.round(fetching * 100)}%`]
+      : S.status.translator === "ready" ? (S.status.translator_cpu ? ["busy", "Translator on CPU, slower"] : ["ok", "Translator ready"])
+      : S.status.translator === "loading" ? ["busy", "Translator loading…"]
       : S.status.translator === "idle" ? ["", "Translator unloaded"] : ["bad", "Translator offline"];
     $("#side-status").innerHTML = [models, tr].map(([c, t]) => `<span class="chip ${c}">${esc(t)}</span>`).join("");
     const rec = $("#record");
@@ -278,9 +284,11 @@ const RENDER = {
     options($("#dictation-language"), [["", "Auto-detect"], ...byName(S.languages.speech)], s.dictation_language);
     options($("#dictation-target"), [["", "As spoken (no translation)"], ...byName(S.languages.target)], s.dictation_target);
     options($("#dictation-style"), STYLES, s.dictation_style || "polish");
-    $("#dictation-list").innerHTML = S.dictation.length ? S.dictation.slice().reverse().map((d) =>
-      `<div class="item"><div class="when"><b>${new Date(d.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</b><span>${esc(short(d.lang) || "")}</span></div>
-       <div class="text"><span style="color:var(--text)">${esc(d.typed)}</span>${d.typed !== d.text ? `<br>${esc(d.text)}` : ""}</div></div>`).join("")
+    $("#dictation-clear").hidden = !S.dictation.length;
+    $("#dictation-list").innerHTML = S.dictation.length ? S.dictation.map((d) =>
+      `<div class="item dictation-item"><div class="when"><b>${esc(when(d.at))}</b><span>${esc(short(d.lang) || "")}</span></div>
+       <div class="text"><span style="color:var(--text)">${esc(d.typed)}</span>${d.typed !== d.heard ? `<br>${esc(d.heard)}` : ""}
+       <div class="timings">${esc(d.summary)}</div></div></div>`).join("")
       : `<div class="empty">Nothing dictated yet.</div>`;
   },
 
@@ -312,7 +320,7 @@ const RENDER = {
       <button class="btn small" data-action="add-rule">Add</button></span></div>`;
     const key = (k) => `<button class="btn hotkey" data-hotkey="${k}">${esc(prettyKey(s[k]))}</button>`;
     const translator = S.status.translator === "ready" ? `${esc(S.translatorModel)} · ready${S.status.translator_cpu ? " on the CPU (the GPU could not load it), slower" : ""}` : S.status.translator === "loading" ? "loading…"
-      : S.status.translator === "idle" ? `${esc(S.translatorModel)} · unloaded, loads with the speech models` : esc(S.status.translator);
+      : S.status.translator === "idle" ? `${esc(S.translatorModel)} · unloaded, starts when a meeting translates, a dictation is polished or notes are written` : esc(S.status.translator);
     $("#settings-page").innerHTML = `
       <h1>Settings</h1>
       <h2>Translation</h2><div class="group">
@@ -331,9 +339,10 @@ const RENDER = {
         ${row("Dictation", "Hold or toggle, see below.", key("hotkey_dictation"))}
         ${row("Dictation hotkey", "Hold it while you speak, or press once to start and once to finish.", select("dictation_mode", [["hold", "Hold"], ["toggle", "Toggle"]]))}
         ${row("Dictation indicator", "A small pill at the bottom of the screen while Subtle listens and types: you see it in any app.", toggle("dictation_overlay"))}
+        ${row("In full-screen apps", "Off: in a game, a full-screen video or a presentation the keys go to it, and Subtle does not react (Shift + Space stays walk and jump).", toggle("full_screen_hotkeys"))}
       </div>
       <h2>GPU memory</h2><div class="group">
-        ${row("Unload models", "Free video memory when no meeting has run for a while; they load again in a few seconds.", select("unload_after_min", [[0, "Never"], [5, "After 5 minutes"], [15, "After 15 minutes"], [60, "After an hour"]]))}
+        ${row("Unload models", "Models load when a meeting, a dictation or a file needs them (a dictation while you speak, a meeting while its audio is already recorded) and free the memory after this long unused.", select("unload_after_min", [[0, "Never"], [5, "After 5 minutes"], [15, "After 15 minutes"], [60, "After an hour"]]))}
       </div>
       <h2>App</h2><div class="group">
         ${row("Tray icon", "Closing the window keeps Subtle running in the tray.", toggle("tray"))}
@@ -343,6 +352,7 @@ const RENDER = {
       </div>
       <h2>History</h2><div class="group">
         ${row("Keep recordings", "Older recordings (meetings and files) beyond this are deleted after each new one.", select("keep_sessions", [[0, "All"], [5, "Last 5"], [10, "Last 10"], [20, "Last 20"], [50, "Last 50"]]))}
+        ${row("Keep dictations", "What you dictate, word for word and as typed, with its audio and timings, stays on this computer. Claude never sees it.", toggle("keep_dictations"))}
       </div>
       <h2>Claude</h2><div class="group">
         ${row("Let Claude read meetings", "Claude Desktop and Claude Code can list, search and read your meetings and their notes, read-only, through Subtle’s MCP server. Recordings hidden from Claude stay out.", toggle("claude_access"))}
@@ -447,7 +457,7 @@ const ON = {
   dictation(e) {
     S.dictationState = e.state;
     if (e.state !== "working") S.dictationStep = null; else if (e.step) S.dictationStep = e.step;
-    if (e.result) { S.dictation.push(e.result); if (S.dictation.length > 30) S.dictation.shift(); }
+    if (e.result) { S.dictation.unshift(e.result); S.dictation.length = Math.min(S.dictation.length, 50); }
     if (e.error) toast(e.error, true);
     mark("dictation");
   },
@@ -475,7 +485,7 @@ async function load() {
   const st = await api("state");
   Object.assign(S, {
     settings: st.settings, status: st.status, devices: st.devices, models: st.models, languages: st.languages,
-    lines: st.lines, partials: st.partials, sessions: st.sessions, translatorModel: st.translator_model, platform: st.platform, claude: st.claude,
+    lines: st.lines, partials: st.partials, sessions: st.sessions, dictation: st.dictations, translatorModel: st.translator_model, platform: st.platform, claude: st.claude,
   });
   mark("nav", "status", "toolbar", "feed", "models", "history", "dictation", "fileOptions", "files", "settings");
 }
@@ -525,6 +535,11 @@ $("#pick-file").addEventListener("click", attempt(async () => {
 }));
 
 $("#open-sessions").addEventListener("click", attempt(() => api("open_sessions")));
+$("#dictation-clear").addEventListener("click", attempt(async (e) => {
+  const b = e.currentTarget;
+  if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Clear all?"; setTimeout(() => { delete b.dataset.sure; b.textContent = "Clear history"; }, 3000); return; }
+  S.dictation = await api("clear_dictations"); mark("dictation");
+}));
 $("#history-list").addEventListener("click", attempt(async (e) => {
   const open = e.target.closest("[data-open]"), remove = e.target.closest("[data-remove]");
   const item = e.target.closest("[data-session]");

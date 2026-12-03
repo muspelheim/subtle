@@ -37,8 +37,19 @@ MODEL = catalog.BY_ID[catalog.LLM]
 CONTEXT = 16384      # tokens, shared by the slots: an hour of transcript fits
 SLOTS = 2            # a short request need not wait behind a long one
 START_TIMEOUT = 300  # s: loading 5 GB from a slow disk
-GPU = ["-ngl", "all"]       # every layer in VRAM
+# Every layer in VRAM. llama.cpp cannot fit them to what is free: on Windows, Vulkan
+# reports the same free memory whatever other apps hold. When they hold too much (a
+# game, the desktop after one), Windows keeps part of the model in RAM instead, and
+# writing is 5-7 times slower.
+GPU = ["-ngl", "all"]
 CPU = ["--device", "none"]  # no GPU at all (-ngl 0 would still offload big batches to it)
+# For what runs on the CPU (all of it, or the layers the GPU had no room for). Writing
+# waits on memory, not arithmetic: past ~8 threads it only gets slower (a 24-core Core
+# Ultra 7: 11 tokens/s on all cores, 13 on 8). Reading the prompt is arithmetic: every core.
+THREADS = ["-t", str(min(8, os.cpu_count() or 8)), "-tb", str(os.cpu_count() or 8)]
+# A polished dictation is mostly the dictation again: guess the next tokens from what
+# the prompt already has and check a few at once. Same output, 20% (GPU) to 30% (CPU) faster.
+SPECULATE = ["--spec-type", "ngram-simple", "--spec-ngram-simple-size-n", "3", "--spec-ngram-simple-size-m", "16"]
 
 # The server is on this machine: never ask it through a proxy. urllib's default
 # opener takes Windows' proxy settings, whose "<local>" exception skips names
@@ -62,7 +73,8 @@ class Server:
         self.key = secrets.token_urlsafe(24)  # in the environment: other programs can read command lines
         self.log = log
         self.cpu = cpu
-        args = [str(exe), "-m", str(model), "--host", "127.0.0.1", "--port", str(port), *(CPU if cpu else GPU),
+        args = [str(exe), "-m", str(model), "--host", "127.0.0.1", "--port", str(port),
+                *(CPU if cpu else GPU), *THREADS, *SPECULATE,
                 "-c", str(CONTEXT), "-np", str(SLOTS), "-kvu", "--reasoning", "off", "--no-ui"]
         with open(log, "ab" if cpu else "wb") as out:
             self.proc = subprocess.Popen(
@@ -153,22 +165,41 @@ def _exe() -> Path:
     return catalog.data_dir() / "llama.cpp" / BUILD / "llama-server.exe"
 
 
+def downloaded() -> bool:
+    """Everything start() needs is here: it starts in seconds, not after a download."""
+    return _exe().exists() and catalog.downloaded(MODEL)
+
+
+def download(progress=lambda spec, done, total: None) -> None:
+    """Fetch what start() needs without starting it."""
+    runtime(lambda done, total: progress(RUNTIME, done, total))
+    catalog.ensure(MODEL, lambda done, total: progress(MODEL, done, total))
+
+
+_unpacking = threading.Lock()  # a download at start-up and a start may both get here
+
+
 def runtime(progress=lambda done, total: None) -> Path:
     """llama-server.exe of the pinned build, downloaded and unpacked on first use."""
     if sys.platform != "win32":
         raise RuntimeError("The language model runs on Windows only")
     exe = _exe()
     folder = exe.parent
-    if not exe.exists():
-        archive = catalog.ensure(RUNTIME, progress)
-        part = folder.with_name(BUILD + ".part")
-        shutil.rmtree(part, ignore_errors=True)
-        with zipfile.ZipFile(archive) as z:
-            z.extractall(part)
-        shutil.rmtree(folder, ignore_errors=True)
-        part.replace(folder)
-        archive.unlink()
+    with _unpacking:
+        if not exe.exists():
+            _unpack(folder, progress)
     return exe
+
+
+def _unpack(folder: Path, progress) -> None:
+    archive = catalog.ensure(RUNTIME, progress)
+    part = folder.with_name(BUILD + ".part")
+    shutil.rmtree(part, ignore_errors=True)
+    with zipfile.ZipFile(archive) as z:
+        z.extractall(part)
+    shutil.rmtree(folder, ignore_errors=True)
+    part.replace(folder)
+    archive.unlink()
 
 
 def start(progress=lambda spec, done, total: None) -> None:
@@ -180,7 +211,7 @@ def start(progress=lambda spec, done, total: None) -> None:
         with _changed:
             if _state == "ready" and _server.proc.poll() is None:
                 return
-            here = _exe().exists() and catalog.downloaded(MODEL)
+            here = downloaded()
             crashed, _server, stops = _server, None, _stops
             _state, _fetched = "starting" if here else "downloading", ""
         if crashed is not None:
@@ -305,9 +336,11 @@ def _ask(server: Server, system: str, user: str, max_tokens: int, temperature: f
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"Language model: {_reason(e)}") from e
     except (urllib.error.URLError, ConnectionError) as e:  # it was stopped, or it crashed
-        if server.proc.poll() is not None:
-            raise Unavailable(f"The language model stopped: {server.last_words()}") from e
-        raise Unavailable(f"The language model does not answer: {getattr(e, 'reason', e)}") from e
+        try:
+            server.proc.wait(timeout=2)  # a crash drops the connection a moment before the process ends
+        except subprocess.TimeoutExpired:
+            raise Unavailable(f"The language model does not answer: {getattr(e, 'reason', e)}") from e
+        raise Unavailable(f"The language model stopped: {server.last_words()}") from e
     if not isinstance(content, str):
         raise RuntimeError("The language model returned no text")
     return content.strip()

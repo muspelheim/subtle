@@ -5,6 +5,9 @@ that completes a hotkey is swallowed there, with its repeats and its release, so
 the focused app never gets it (no stray space in a chat). An unassigned key goes
 out in its place: without one, Windows takes the bare modifiers for a tap and
 opens the Start menu or a menu bar, or switches the keyboard layout.
+
+While a full-screen app has the screen (a game: Shift+Space is walk and jump),
+hotkeys are left to it unless the user turns them on there.
 """
 
 from __future__ import annotations
@@ -13,6 +16,7 @@ import queue
 import threading
 import time
 
+from . import system
 from .dictation import Dictation
 
 # Virtual-key codes for what the hotkey recorder writes: <ctrl>+<shift>+<space>, <alt>+m, <f9>...
@@ -116,6 +120,8 @@ class Hotkeys:
             return
         for name, combo in self.combos.items():
             if name not in self.active and vk in combo and combo <= self.pressed:
+                if not self.controller.settings["full_screen_hotkeys"] and system.full_screen():
+                    return  # the game's keys, untouched
                 self.active.add(name)
                 self._activate(name)
                 self._swallow(vk)

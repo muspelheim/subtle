@@ -77,3 +77,28 @@ def test_a_translator_on_the_cpu_says_so_in_the_status(monkeypatch):
     assert c.status()["translator_cpu"] is False
     monkeypatch.setattr(llm, "on_cpu", lambda: "ggml_vulkan: out of memory")  # fell back from the GPU
     assert c.status()["translator_cpu"] is True
+
+
+def test_a_failed_language_model_is_not_restarted_by_every_dictation(monkeypatch):
+    from subtle import llm
+    starts = []
+    monkeypatch.setattr(llm, "downloaded", lambda: True)
+    monkeypatch.setattr(Controller, "_prepare_translator", lambda self: starts.append(1))
+    c = Controller()
+    c.translator = "idle"  # unloaded: start it
+    c.prepare_llm()
+    c.translator = "llama-server exited (1): out of memory"  # failed: Retry in Settings
+    c.prepare_llm()
+    assert starts == [1]
+
+
+def test_dictations_come_with_the_state_and_clear(data):
+    store.add_dictation("2026-12-03T15:00:00.000", "en-US", "so um I go", "so I go", "So I went.", "polish", None,
+                        "a.wav", {"recognize": 0.03, "polish": 0.4, "asr_device": "gpu", "total": 0.5})
+    (data / "dictations").mkdir()
+    (data / "dictations" / "a.wav").write_bytes(b"RIFF")
+    c = Controller()
+    [d] = c.api_state()["dictations"]
+    assert d["typed"] == "So I went." and d["summary"] == "recognize 0.03 s · polish 0.40 s"
+    assert c.call("clear_dictations", {}) == [] and c.api_dictations() == []
+    assert not (data / "dictations").exists()

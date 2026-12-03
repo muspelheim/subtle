@@ -148,7 +148,7 @@ def test_without_a_mic_nothing_is_yours():
 
 
 def test_diarizer_window_is_the_latest_audio_however_it_was_fed():
-    d = Diarizer(None, lambda i, n: None, print)
+    d = Diarizer(lambda: None, lambda i, n: None, print)
     chunks = [np.full(CHUNK, i, np.float32) for i in range(5000)]  # 250 s in 50 ms chunks
     for c in chunks:
         d.feed(c)
@@ -167,7 +167,7 @@ def test_a_voice_sample_outweighs_a_blip_the_last_round_numbered():
     # also hears as a second voice; speaker 1's sample and 8 s of speech get label 0.
     model = SimpleNamespace(diarize_info=SimpleNamespace(max_speakers=4))
     labelled = []
-    d = Diarizer(model, lambda i, n: labelled.append((i, n)), print)
+    d = Diarizer(lambda: model, lambda i, n: labelled.append((i, n)), print)
     d.speakers, d.turns = 1, [(2 * SR, 3 * SR, 1)]
     d.voices, d.last_heard = {1: np.zeros(5 * SR, np.float32)}, {1: 3 * SR}
     d.feed(np.zeros(20 * SR, np.float32))

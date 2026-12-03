@@ -102,6 +102,7 @@ def test_server_listens_locally_on_a_free_port_and_wants_its_key(fake):
     assert args[args.index("--host") + 1] == "127.0.0.1"
     assert args[args.index("-m") + 1] == str(fake / llm.MODEL.file)
     assert args[args.index("-ngl") + 1] == "all"
+    assert args[args.index("--spec-type") + 1] == "ngram-simple"
     assert llm._server.url == f"http://127.0.0.1:{port}"
     assert llm._server.key not in " ".join(args)  # in the environment, not on the command line
     req = urllib.request.Request(f"{llm._server.url}/v1/chat/completions", b"{}",
@@ -174,6 +175,8 @@ def test_a_server_that_exits_on_the_gpu_runs_on_the_cpu(fake, monkeypatch):
     llm.start()
     args = json.loads((fake / "args.json").read_text())
     assert args[args.index("--device") + 1] == "none" and "-ngl" not in args
+    assert 1 <= int(args[args.index("-t") + 1]) <= 8  # more threads only slow the writing down
+    assert int(args[args.index("-tb") + 1]) >= int(args[args.index("-t") + 1])  # the prompt: every core
     assert llm.on_cpu() == "error: out of device memory"
     assert "out of device memory" in (fake / "llama-server.log").read_text()  # the GPU's try stays in the log
     assert json.loads(llm.complete("", "hello"))["messages"][-1]["content"] == "hello"
@@ -279,13 +282,6 @@ def test_runtime_is_windows_only(monkeypatch):
 # ---- the controller's side -----------------------------------------------------
 
 
-class SpeechModels:
-    backend, closed = "vulkan", False
-
-    def close(self):
-        self.closed = True
-
-
 @pytest.fixture
 def controller(tmp_path, monkeypatch):
     """A Controller with the speech models unloaded and a stand-in language model."""
@@ -306,15 +302,8 @@ def controller(tmp_path, monkeypatch):
         c.unload_timer.cancel()
 
 
-def test_retry_loads_the_speech_models_so_the_language_model_unloads_with_them(controller, monkeypatch):
+def test_retry_starts_the_language_model_and_the_idle_time_frees_it(controller):
     c, up = controller
-    speech = SpeechModels()
-
-    def load():
-        c.models, c.models_state = speech, "ready"
-        return speech
-
-    monkeypatch.setattr(c, "_ensure_models", load)
     c.api_retry_translator()
     deadline = time.monotonic() + 5
     while c.unload_timer is None and time.monotonic() < deadline:  # set by after_use, last in the retry
@@ -322,7 +311,7 @@ def test_retry_loads_the_speech_models_so_the_language_model_unloads_with_them(c
     assert c.unload_timer is not None and up and c.translator == "ready"
     c.unload_timer.cancel()
     c.unload_timer.function()  # the idle time is up
-    assert not up and speech.closed and c.translator == "idle"
+    assert not up and c.translator == "idle"
 
 
 def test_a_language_model_on_the_cpu_says_so(controller, monkeypatch):

@@ -38,6 +38,45 @@ def alert(text: str) -> None:
         ctypes.windll.user32.MessageBoxW(None, text, NAME, 0x10)  # MB_ICONERROR
 
 
+# What Windows says the user is doing (SHQueryUserNotificationState): a full-screen
+# app (a borderless game or a video too), an exclusive Direct3D one, a presentation.
+FULL_SCREEN = {2, 3, 4}  # QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE
+
+
+def full_screen() -> bool:
+    """The window the user is in is a game, a video or a slideshow filling its screen:
+    Windows says one runs (what silences notifications), and it is this window, not
+    one on another monitor."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                    ("dwFlags", wintypes.DWORD)]
+
+    shell32, user32 = ctypes.WinDLL("shell32"), ctypes.WinDLL("user32")
+    shell32.SHQueryUserNotificationState.argtypes = [ctypes.POINTER(ctypes.c_int)]
+    shell32.SHQueryUserNotificationState.restype = ctypes.c_long
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+    user32.MonitorFromWindow.restype = wintypes.HMONITOR
+    user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(MONITORINFO)]
+
+    state = ctypes.c_int()
+    if shell32.SHQueryUserNotificationState(ctypes.byref(state)) != 0 or state.value not in FULL_SCREEN:
+        return False
+    window, rect, monitor = user32.GetForegroundWindow(), wintypes.RECT(), MONITORINFO()
+    monitor.cbSize = ctypes.sizeof(MONITORINFO)
+    if not window or not user32.GetWindowRect(window, ctypes.byref(rect)) or not user32.GetMonitorInfoW(
+            user32.MonitorFromWindow(window, 2), ctypes.byref(monitor)):  # MONITOR_DEFAULTTONEAREST
+        return False
+    screen = monitor.rcMonitor
+    return (rect.left, rect.top, rect.right, rect.bottom) == (screen.left, screen.top, screen.right, screen.bottom)
+
+
 # ---- clipboard (Win32, text only) ------------------------------------------
 
 CF_TEXT, CF_OEMTEXT, CF_UNICODETEXT, CF_LOCALE = 1, 7, 13, 16

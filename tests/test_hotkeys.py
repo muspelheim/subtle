@@ -16,7 +16,7 @@ class Swallowed(Exception):
 class Controller:
     def __init__(self):
         self.settings = {"hotkey_meeting": "<ctrl>+<alt>+m", "hotkey_dictation": "<ctrl>+<shift>+<space>",
-                         "dictation_mode": "hold"}
+                         "dictation_mode": "hold", "full_screen_hotkeys": False}
         self.hotkeys_paused = False
         self.listeners = []
 
@@ -98,3 +98,16 @@ def test_recording_a_new_hotkey_lets_keys_through(hk):
     hk.controller.hotkeys_paused = True
     assert key(hk, DOWN, CTRL_L) and key(hk, DOWN, SHIFT_L) and key(hk, DOWN, SPACE)
     assert jobs(hk) == []
+
+
+def test_a_full_screen_game_keeps_its_keys(hk, monkeypatch):
+    from subtle import system
+    hk.controller.settings["hotkey_dictation"] = "<shift>+<space>"
+    hk.reload()
+    monkeypatch.setattr(system, "full_screen", lambda: True)
+    assert key(hk, DOWN, SHIFT_L) and key(hk, DOWN, SPACE)  # walk and jump: the game gets both
+    assert key(hk, UP, SPACE) and key(hk, UP, SHIFT_L)
+    assert jobs(hk) == [] and hk.sent == []
+    hk.controller.settings["full_screen_hotkeys"] = True  # turned on there: dictation as anywhere
+    key(hk, DOWN, SHIFT_L)
+    assert not key(hk, DOWN, SPACE) and jobs(hk) == ["press"]

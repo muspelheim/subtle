@@ -16,7 +16,7 @@ from difflib import SequenceMatcher
 from functools import partial
 from pathlib import Path
 
-from . import asr, languages, llm, mcp, models as catalog, notes, rules, store, translate
+from . import asr, dictation, languages, llm, mcp, models as catalog, notes, rules, store, translate
 from .pipeline import LiveSession
 from .record import Recorder, markdown
 from .settings import Settings
@@ -34,11 +34,12 @@ class Controller:
         self.settings = Settings()
         self.listeners: list = []          # callables taking an event dict
         self.lock = threading.RLock()
-        self.models: asr.Models | None = None
-        self.models_state = "idle"         # idle | loading | ready | error: ...
-        self.loading_text = None           # "Downloading … 40%" while a load downloads
+        # The speech models, each loaded when first used and freed after `unload_after_min`.
+        self.models = asr.Models(self.settings["final_model"], backend, self._models_changed)
+        self.downloading = None            # "Downloading … 40%" while the speech models download
+        self.download_error = None         # why they could not be
         self.switch_pending = False        # a final model picked while the models were busy
-        self.translator = "loading"        # loading | ready | why it is unavailable
+        self.translator = "idle"           # idle | loading | ready | why it is unavailable
         self.downloads: dict[str, float] = {}
         self.session: LiveSession | None = None
         self.translating = False           # the running meeting has a translator
@@ -77,14 +78,14 @@ class Controller:
         """Background start-up: devices, models, then the translator."""
         store.import_folders(self.sessions_dir())  # folders recorded before the store; quick when none
         self.refresh_devices()
-        threading.Thread(target=self._load_models, daemon=True).start()
+        threading.Thread(target=self._fetch, daemon=True).start()
 
     def _busy(self) -> bool:
         """Something is using the models right now."""
         with self.lock:
             return bool(self.session or self.starting or self.stopping or self.notes_queue
                         or (self.file_job and self.file_job.is_alive())
-                        or (self.dictation is not None and self.dictation.busy))
+                        or (self.dictation is not None and (self.dictation.busy or self.dictation.listening)))
 
     def after_use(self) -> None:
         """A meeting, file or dictation finished: apply what waited for that."""
@@ -96,83 +97,84 @@ class Controller:
 
     # ---- models --------------------------------------------------------------
 
-    def _load_models(self) -> None:
-        with self.lock:
-            if self.models_state == "loading":
-                return
-            self.models_state = "loading"
-        self.emit("status", **self.status())
+    def _fetch(self) -> None:
+        """Download what is missing (the first run, a new final model), with progress.
+        Nothing is loaded: each model loads when first used. Then the language model's
+        files, again without starting it."""
         fetched = set()
 
         def progress(spec, done, total):
             share = done / max(total, 1)
             with self.lock:
-                self.loading_text = f"Downloading {spec.name}… {int(share * 100)}%"
+                self.downloading = f"Downloading {spec.name}… {int(share * 100)}%"
                 self.downloads[spec.id] = share
                 fetched.add(spec.id)
             self.emit("download", id=spec.id, progress=share)
             self.emit("status", **self.status())
 
+        error = None
         try:
-            loaded = asr.Models(self.settings["final_model"], self.backend, progress)
-            with self.lock:
-                self.models, self.models_state = loaded, "ready"
+            for model_id in (catalog.LIVE, self.settings["final_model"], catalog.VAD, catalog.DIAR):
+                spec = catalog.BY_ID[model_id]
+                catalog.ensure(spec, lambda done, total, spec=spec: progress(spec, done, total))
         except Exception as e:
-            with self.lock:
-                self.models_state = f"error: {e}"
+            error = str(e)
         with self.lock:
-            self.loading_text = None
+            self.downloading, self.download_error = None, error
             for model_id in fetched:  # other downloads (Models page, translator) go on
                 self.downloads.pop(model_id, None)
-            # The setting changed while this load ran: load again with the new pick.
-            self.switch_pending = self.models is not None and self.models.final_id != self.settings["final_model"]
         for model_id in fetched:
             self.emit("download", id=model_id, progress=None)
         self.emit("models", models=self.model_list())
         self.emit("status", **self.status())
-        # After the speech models, so they get the GPU's memory first.
-        threading.Thread(target=self._prepare_translator, daemon=True).start()
-        self.after_use()
+        if not llm.downloaded():
+            self._fetch_llm()
 
-    def _ensure_models(self) -> asr.Models:
-        deadline = time.monotonic() + 300
-        while time.monotonic() < deadline:
+    def _fetch_llm(self) -> None:
+        """The language model's files; its state stays as it is (a start may come meanwhile)."""
+        def progress(spec, done, total):
             with self.lock:
-                if self.models is not None:
-                    return self.models
-                state = self.models_state
-            if state == "loading":
-                time.sleep(0.2)  # start-up (or a model switch) is loading them already
-                continue
-            self._load_models()
+                self.downloads[spec.id] = done / max(total, 1)
+            self.emit("download", id=spec.id, progress=done / max(total, 1))
+
+        try:
+            llm.download(progress)
+        except Exception as e:
             with self.lock:
-                if self.models is None and self.models_state != "loading":
-                    raise RuntimeError(self.models_state)
-        raise RuntimeError("Models took too long to load")
+                if self.translator == "idle":
+                    self.translator = str(e)
+        with self.lock:
+            self.downloads.pop(llm.MODEL.id, None)
+        self.emit("download", id=llm.MODEL.id, progress=None)
+        self.emit("models", models=self.model_list())
+        self.emit("status", **self.status())
+
+    def _models_changed(self) -> None:
+        """A speech model started or finished loading (or was freed)."""
+        self.emit("status", **self.status())
 
     def _switch_final(self) -> None:
-        """Load the final model the settings name, once nothing is using the models."""
+        """Use the final model the settings name, once nothing is using the models."""
         with self.lock:
-            if self.models is None:
+            if self.models.final_id == self.settings["final_model"]:
                 self.switch_pending = False
-                return  # the next load uses the setting anyway
+                return
             if self._busy():
                 self.switch_pending = True
                 return
             self.switch_pending = False
-            if self.models.final_id == self.settings["final_model"]:
-                return
-            old, self.models, self.models_state = self.models, None, "idle"
+            old = self.models
+            self.models = asr.Models(self.settings["final_model"], self.backend, self._models_changed)
         old.close()
-        threading.Thread(target=self._load_models, daemon=True).start()
+        threading.Thread(target=self._fetch, daemon=True).start()  # if it is not downloaded yet
 
     def _schedule_unload(self) -> None:
-        """Free the GPU after `unload_after_min` with nothing running."""
+        """Free the memory after `unload_after_min` with nothing running."""
         with self.lock:
             if self.unload_timer:
                 self.unload_timer.cancel()
             minutes = self.settings["unload_after_min"]
-            if not minutes or self.models is None:
+            if not minutes or not (self.models.loaded() or llm.running()):
                 self.unload_timer = None
                 return
             self.unload_timer = threading.Timer(minutes * 60, self._unload)
@@ -180,19 +182,11 @@ class Controller:
             self.unload_timer.start()
 
     def _unload(self) -> None:
-        with self.lock:
-            if self.models is None:
-                return
-            if self._busy():
-                busy = True
-            else:
-                busy = False
-                self.models.close()
-                self.models, self.models_state = None, "idle"
-                self.translator = "idle"
-        if busy:
-            self._schedule_unload()  # try again later
+        if self._busy() or not self.models.close(unless=self._busy):
+            self._schedule_unload()  # in use: try again later
             return
+        with self.lock:
+            self.translator = "idle"
         llm.stop()  # the language model goes with them
         self.emit("status", **self.status())
 
@@ -243,10 +237,17 @@ class Controller:
         if translator == "ready" and not llm.running():  # the server died under us
             translator = "error: the language model stopped, press Retry"
         with self.lock:
+            loading = self.models.loading()
+            if self.downloading or loading:
+                models = "loading"
+            elif error := self.download_error or self.models.error:
+                models = f"error: {error}"
+            else:
+                models = "ready" if self.models.loaded() else "idle"
             return {
-                "models": self.models_state,
-                "backend": self.models.backend if self.models else None,
-                "loading": self.loading_text,
+                "models": models,
+                "backend": self.models.backend,
+                "loading": self.downloading or (f"Loading {', '.join(loading)}…" if loading else None),
                 "translator": translator,
                 "translator_cpu": llm.on_cpu() is not None,  # running, but on the CPU: slower
                 "recording": self.session is not None or self.stopping,
@@ -292,12 +293,33 @@ class Controller:
         label = self.settings["mic_device"]
         return self._resolve(None if label == "off" else label, self.default_mic, "Microphone")
 
+    def prepare_dictation(self) -> None:
+        """The dictation hotkey went down: load what it will need while the user speaks."""
+        try:
+            self.models.final
+        except Exception:
+            return  # the release tries again and reports it
+        if self.settings["dictation_style"] == "polish" or self.settings["dictation_target"]:
+            self.prepare_llm()
+
+    def prepare_llm(self) -> None:
+        """Start the language model and wait until it runs (or failed), unless it
+        must be downloaded first (that goes on in the background) or its last start
+        failed: Retry in Settings tries again, not every dictation."""
+        with self.lock:
+            if self.translator not in ("idle", "loading", "ready"):
+                return
+        if llm.downloaded():
+            self._prepare_translator()
+        else:
+            threading.Thread(target=self._prepare_translator, daemon=True).start()
+
     def models_for_use(self) -> asr.Models:
-        """The models, loaded if needed (dictation, files); `after_use` when done."""
+        """The models, which load as they are used; `after_use` when done."""
         with self.lock:
             if self.unload_timer:
                 self.unload_timer.cancel()
-        return self._ensure_models()
+            return self.models
 
     # ---- meeting -------------------------------------------------------------
 
@@ -326,7 +348,7 @@ class Controller:
                 self.starting = False
 
     def _start(self) -> dict:
-        models = self._ensure_models()
+        models = self.models_for_use()  # loaded by the session's threads: its audio waits for them
         self.refresh_devices()
         s = self.settings.snapshot()
         speakers = self._resolve(s["meeting_device"], self.default_speakers, "Meeting audio")
@@ -355,10 +377,23 @@ class Controller:
             f"Final pass: {catalog.BY_ID[models.final_id].name}",
             "audio.wav: 16 kHz mono, as the recognizer heard it; times are positions in it",
         ])
+        loaded = threading.Event()
+
+        def load():  # the speech models first, so they get the GPU's memory before the language model
+            try:
+                models.live, models.vad, models.final, models.diar
+            except Exception:
+                pass  # the session's threads say so
+            try:
+                if s["target_language"]:
+                    self._prepare_translator()
+            finally:
+                loaded.set()
+
         try:
             session = LiveSession(models, make_source, s["speech_language"], s["target_language"],
                                   partial(self._on_session_event, recorder.id), recorder, s["vocabulary"],
-                                  lambda: self.settings["replacements"])
+                                  lambda: self.settings["replacements"], loaded.wait)
             session.start()
         except Exception:
             recorder.discard()
@@ -367,9 +402,7 @@ class Controller:
             self.session, self.session_started = session, time.time()
             self.translating = session.translator is not None
             self.partials.clear()
-            needs_translator = self.translator not in ("loading", "ready")
-        if s["target_language"] and needs_translator:  # retry: the server may be up by now
-            threading.Thread(target=self._prepare_translator, daemon=True).start()
+        threading.Thread(target=load, daemon=True).start()
         self.emit("session", started=True, id=recorder.id, folder=str(recorder.folder))
         self.emit("status", **self.status())
         return self.status()
@@ -388,6 +421,10 @@ class Controller:
                 self.stopping = False
                 self.partials.clear()
         self.emit("session", started=False, id=session.recorder.id, folder=str(session.recorder.folder))
+        # Live preview and speakers only serve meetings (speakers files too): freed now,
+        # the rest after `unload_after_min`.
+        self.models.close("live", "diar", unless=lambda: bool(
+            self.session or self.starting or (self.file_job and self.file_job.is_alive())))
         self._apply_retention()
         self._auto_notes(session.recorder.id)
         self.after_use()
@@ -447,6 +484,7 @@ class Controller:
             "lines": lines,
             "partials": partials,
             "sessions": self.session_list(),
+            "dictations": self.api_dictations(),
             "platform": sys.platform,
             "claude": mcp.setup(),  # Settings › Claude
         }
@@ -468,13 +506,13 @@ class Controller:
     def api_retry_translator(self) -> dict:
         def restart():
             llm.stop()
-            try:  # with the speech models, as everywhere: their idle unload takes it along
-                self.models_for_use()
+            with self.lock:
+                if self.unload_timer:
+                    self.unload_timer.cancel()
+            try:
                 self._prepare_translator()
-            except Exception as e:  # the speech models did not load
-                self.emit("error", message=str(e))
             finally:
-                self.after_use()
+                self.after_use()  # freed again after `unload_after_min` unused
 
         threading.Thread(target=restart, daemon=True).start()
         return {}
@@ -522,7 +560,7 @@ class Controller:
     def api_delete_model(self, model_id: str) -> dict:
         spec = catalog.BY_ID[model_id]
         with self.lock:
-            loaded = self.models.final_id if self.models else None
+            loaded = self.models.final_id
         if spec.role != "final" or model_id in (self.settings["final_model"], loaded):
             raise RuntimeError("This model is in use")
         catalog.delete(spec)
@@ -545,6 +583,13 @@ class Controller:
     def session_list(self) -> list[dict]:
         return [{"name": s["id"], "path": s["folder"], "minutes": s["minutes"], "preview": s["preview"],
                  "kind": s["kind"], "title": s["title"], "hidden": s["hidden"]} for s in store.list_sessions(200)]
+
+    def api_dictations(self) -> list[dict]:
+        return [{**d, "summary": dictation.summary(d["timings"])} for d in store.list_dictations()]
+
+    def api_clear_dictations(self) -> list[dict]:
+        dictation.clear_history()
+        return []
 
     def api_sessions(self) -> list[dict]:
         return self.session_list()
@@ -683,7 +728,7 @@ class Controller:
             s = store.get_session(session)
             if s is None:
                 raise LookupError("This recording is gone")
-            self.models_for_use()  # the language model is loaded and unloaded with the speech models
+            self.models_for_use()  # no unload while the notes are written
             if not llm.running():  # unloaded while idle, or it failed to start before
                 self._prepare_translator()
                 if not llm.running():
@@ -750,7 +795,7 @@ class Controller:
     def _translate(self, text: str, lang: str | None, target: str) -> str | None:
         """One sentence as the meeting's translator would put it (None: it is in `target`
         already), starting the language model if it was unloaded meanwhile."""
-        if not llm.running():  # it comes and goes with the speech models, as for notes
+        if not llm.running():  # unloaded while idle, as for notes
             self.models_for_use()
             try:
                 self._prepare_translator()

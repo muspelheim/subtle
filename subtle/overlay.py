@@ -18,6 +18,8 @@ from collections import deque
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from .dictation import seconds
+
 # Colours of the app (style.css).
 BG = (27, 26, 25, 238)
 EDGE = (255, 255, 255, 30)
@@ -41,16 +43,18 @@ def _font(size: int):
     return ImageFont.load_default(size)
 
 
-def render(kind: str, text: str, levels=(), phase: int = 0, scale: float = 1.0) -> Image.Image:
+def render(kind: str, text: str, levels=(), phase: int = 0, scale: float = 1.0, detail: str = "") -> Image.Image:
     """The pill as an RGBA picture. kind: listening (live mic bars), working
-    (moving dots), done (a tick), error (an exclamation mark)."""
+    (moving dots), done (a tick), error (an exclamation mark); `detail` follows
+    `text`, dimmer (times, steps)."""
     k = 2  # draw twice as large, then shrink: smooth edges
     s = scale * k
     font = _font(round(FONT * s))
     h, pad, gap = round(HEIGHT * s), round(PAD * s), round(GAP * s)
     icon = round(22 * s) if kind in ("listening", "working") else round(14 * s)
     text_w = int(font.getlength(text))
-    w = pad + icon + gap + text_w + pad
+    detail_w = int(font.getlength(detail)) + gap if detail else 0
+    w = pad + icon + gap + text_w + detail_w + pad
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     d.rounded_rectangle((0, 0, w - 1, h - 1), radius=h // 2, fill=BG, outline=EDGE, width=max(1, round(s)))
@@ -76,6 +80,8 @@ def render(kind: str, text: str, levels=(), phase: int = 0, scale: float = 1.0) 
         d.ellipse((x, cy - r, x + icon, cy + r), fill=AMBER)
         d.text((x + r, cy), "!", font=_font(round(FONT * 0.9 * s)), fill=BG[:3] + (255,), anchor="mm")
     d.text((x + icon + gap, cy), text, font=font, fill=TEXT, anchor="lm")
+    if detail:
+        d.text((x + icon + gap + text_w + gap, cy), detail, font=font, fill=DIM, anchor="lm")
     return img.resize((max(1, round(w / k)), max(1, round(h / k))), Image.LANCZOS)
 
 
@@ -96,11 +102,14 @@ def _short(message: str, limit: int = 70) -> str:
 
 class Overlay:
     """`show(kind, text)` puts the pill up (or changes it), `level(rms)` feeds the
-    listening bars, `hide()` takes it down; `hide_after` seconds hides it later."""
+    listening bars, `hide()` takes it down; `hide_after` seconds hides it later.
+    While listening or working, the pill counts the seconds: how long the user has
+    spoken, then how long they have waited (across the working steps)."""
 
     def __init__(self):
         self.lock = threading.Lock()
-        self.kind, self.text, self.until = None, "", 0.0
+        self.kind, self.text, self.detail, self.until = None, "", "", 0.0
+        self.since = 0.0  # when listening, or the work after it, began
         self.levels: deque[float] = deque(maxlen=BARS)
         self.phase = 0
         self.ready = threading.Event()
@@ -118,11 +127,13 @@ class Overlay:
         self.thread.start()
         self.ready.wait(5)
 
-    def show(self, kind: str, text: str, hide_after: float | None = None) -> None:
+    def show(self, kind: str, text: str, hide_after: float | None = None, detail: str = "") -> None:
         with self.lock:
             if kind == "listening" and self.kind != "listening":
                 self.levels.clear()
-            self.kind, self.text = kind, text
+            if kind != self.kind and kind in ("listening", "working"):
+                self.since = time.monotonic()
+            self.kind, self.text, self.detail = kind, text, detail
             self.until = time.monotonic() + hide_after if hide_after else 0.0
         self._post(WM_DRAW)
 
@@ -154,8 +165,9 @@ class Overlay:
                 self.show("working", event.get("step") or "Transcribing")
         elif event.get("error"):
             self.show("error", _short(event["error"]), hide_after=4.0)
-        elif event.get("result"):
-            self.show("done", "Pasted", hide_after=1.2)
+        elif result := event.get("result"):
+            self.show("done", f"Pasted in {seconds(result['timings']['total'])}", hide_after=3.0,
+                      detail=result["summary"])
         elif event.get("note"):
             self.show("done", event["note"], hide_after=1.5)
         else:
@@ -208,13 +220,14 @@ class Overlay:
     def _draw(self) -> None:
         with self.lock:
             kind, text, levels, phase = self.kind, self.text, list(self.levels), self.phase // 4
+            detail = f"{time.monotonic() - self.since:.1f} s" if kind in ("listening", "working") else self.detail
         if kind is None:
             if self.shown:
                 _user32.ShowWindow(self.hwnd, SW_HIDE)
                 self.shown = False
             return
         scale = (_user32.GetDpiForWindow(self.hwnd) or 96) / 96
-        img = render(kind, text, levels, phase, scale)
+        img = render(kind, text, levels, phase, scale, detail)
         x, y = self._place(img.width, img.height, scale)
         _layer(self.hwnd, img, x, y)
         if not self.shown:

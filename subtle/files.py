@@ -155,7 +155,7 @@ def _transcribe(pcm, spans, models, language, vocabulary, replacements, translat
 
 def _diarize(pcm, lines, models, on_speaker, emit) -> None:
     emit("file", stage="Finding speakers", progress=0.85)
-    diarizer = Diarizer(models.diar, on_speaker, lambda msg: emit("error", message=msg))
+    diarizer = Diarizer(lambda: models.diar, on_speaker, lambda msg: emit("error", message=msg))
     with models.diar.diarize_session() as session:
         added = 0
         for at in range(0, len(pcm), DIARIZE_STEP):

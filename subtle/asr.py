@@ -35,30 +35,81 @@ MAX_GAIN = 50.0                       # ...boosting quiet audio by up to +34 dB
 
 
 class Models:
-    """The loaded models: live preview and final pass on the GPU when there is
-    one, VAD on CPU (it is tiny), diarization on the GPU."""
+    """The models, each loaded the first time something uses it: a dictation only
+    the final model, a meeting all of them, from its worker threads, so it starts at
+    once and its audio waits in their queues meanwhile. Live preview, final pass and
+    diarization on the GPU when there is one, VAD on the CPU (it is tiny).
 
-    def __init__(self, final: str = catalog.DEFAULT_FINAL, backend: str = "auto",
-                 progress=lambda spec, done, total: None):
-        def load(model_id, device):
-            spec = catalog.BY_ID[model_id]
-            file = catalog.ensure(spec, lambda d, t: progress(spec, d, t))
-            return transcribe_cpp.Model(str(file), backend=device)
+    A missing file is downloaded first (models.ensure: one download per file, so a
+    load waits for the controller's download with progress). `on_change()` is called
+    when a load starts or ends, outside any lock here: it may ask `loading()`,
+    `loaded()` and `error` (none of which wait for a load)."""
 
-        self.final_id = final
-        self.live = load(catalog.LIVE, backend)
-        self.final = load(final, backend)
-        self.vad = load(catalog.VAD, "cpu")
-        self.diar = load(catalog.DIAR, backend)
+    ROLES = {"live": catalog.LIVE, "vad": catalog.VAD, "diar": catalog.DIAR}
+
+    def __init__(self, final: str = catalog.DEFAULT_FINAL, backend: str = "auto", on_change=lambda: None):
+        self.final_id, self.device, self.on_change = final, backend, on_change
+        self.models: dict[str, transcribe_cpp.Model] = {}
+        self.backends: dict[str, str] = {}  # where each runs, asked once: a model may be closing
+        self.load_lock = threading.Lock()  # one load (or close) at a time
+        self.names_lock = threading.Lock()
+        self.pending: list[str] = []       # names of the models being loaded
+        self.error: str | None = None      # the last load's failure, until one succeeds
+
+    live = property(lambda self: self._get("live"))
+    final = property(lambda self: self._get("final"))
+    vad = property(lambda self: self._get("vad"))
+    diar = property(lambda self: self._get("diar"))
+
+    def _get(self, role: str):
+        if (model := self.models.get(role)) is not None:
+            return model
+        spec = catalog.BY_ID[self.final_id if role == "final" else self.ROLES[role]]
+        with self.names_lock:
+            self.pending.append(spec.name)
+        self.on_change()
+        try:
+            with self.load_lock:
+                if role not in self.models:
+                    file = catalog.ensure(spec)
+                    device = "cpu" if role == "vad" else self.device
+                    model = transcribe_cpp.Model(str(file), backend=device)
+                    self.backends[role], self.models[role] = model.backend, model
+                    self.error = None
+                return self.models[role]
+        except Exception as e:
+            self.error = f"{spec.name}: {e}"
+            raise
+        finally:
+            with self.names_lock:
+                self.pending.remove(spec.name)
+            self.on_change()
+
+    def loading(self) -> list[str]:
+        with self.names_lock:
+            return list(self.pending)
+
+    def loaded(self, role: str | None = None) -> bool:
+        """This model (any, without a role) is in memory."""
+        return role in self.models if role else bool(self.models)
 
     @property
-    def backend(self) -> str:
-        return self.live.backend
+    def backend(self) -> str | None:
+        """Where the loaded models run ("Vulkan", "CPU"); None with none loaded."""
+        return next((b for role, b in list(self.backends.items()) if role != "vad"), None)
 
-    def close(self) -> None:
-        """Free the models' memory (GPU included)."""
-        for model in (self.live, self.final, self.vad, self.diar):
-            model.close()
+    def close(self, *roles: str, unless=lambda: False) -> bool:
+        """Free these models' memory (all of them when none is named), unless
+        `unless()` says they are in use by now: False then. They load again when used."""
+        with self.load_lock:
+            if unless():
+                return False
+            for role in roles or list(self.models):
+                self.backends.pop(role, None)
+                if (model := self.models.pop(role, None)) is not None:
+                    model.close()
+        self.on_change()
+        return True
 
 
 @dataclass
@@ -90,7 +141,7 @@ class Transcriber:
         self.language = language  # a locale such as "en-US", or None to detect it
         self.att_right = att_right
         self.on_partial, self.on_audio, self.on_error = on_partial, on_audio, on_error
-        self.final = FinalPass(models.final, vocabulary, on_sentence, on_final, on_error)
+        self.final = FinalPass(lambda: models.final, vocabulary, on_sentence, on_final, on_error)
         self.audio: queue.Queue = queue.Queue()
         self.stopping = threading.Event()
         self.last_audio = time.monotonic()
@@ -139,8 +190,10 @@ class Transcriber:
                     self._close(stretch)
         except Exception as e:
             self.on_error(f"Recognizer stopped: {type(e).__name__}: {e}")
-            while not self.stopping.is_set():  # keep the queue from growing all meeting
-                self._next_audio()
+            # No transcript, but the meeting is still recorded: transcribe audio.wav later.
+            while not (self.stopping.is_set() and self.audio.empty()):
+                if (pcm := self._next_audio()) is not None:
+                    self.on_audio(pcm)
 
     def _next_audio(self) -> np.ndarray | None:
         try:
@@ -263,7 +316,8 @@ class Transcriber:
 
 
 class FinalPass:
-    """Listens to each finished stretch again with the final model, in order."""
+    """Listens to each finished stretch again with the final model, in order.
+    `model()` gives the model, loading it if need be (on this pass's thread)."""
 
     def __init__(self, model, vocabulary, on_sentence, on_final, on_error):
         self.model = model
@@ -285,16 +339,17 @@ class FinalPass:
 
     def _run(self) -> None:
         try:
-            session = self.model.session()
+            model = self.model()
+            session = model.session()
         except Exception as e:
             self.on_error(f"Final pass unavailable: {type(e).__name__}: {e}")
-            session = None
+            model = session = None
         try:
             while (job := self.jobs.get()) is not None:
                 stretch_id, pcm, start, lang = job
                 if session is not None and pcm is not None:
                     try:
-                        for s in transcribe(session, self.model, pcm, lang, self.vocabulary, start):
+                        for s in transcribe(session, model, pcm, lang, self.vocabulary, start):
                             self.on_sentence(s.text, s.lang, s.start, s.end)
                     except Exception as e:
                         self.on_error(f"Final pass: {type(e).__name__}: {e}")

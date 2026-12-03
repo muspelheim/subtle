@@ -3,23 +3,34 @@
 Styles: "polish" has the language model write what was said as clean text in the
 dictation language (grammar fixed, fillers and false starts gone, translated in the
 same pass); "exact" types the words as said, translated literally if need be.
+
+Each dictation is timed step by step (`timings`, seconds): the pill and the
+Dictation page show where the wait went. Unless the user turns it off, each is
+kept (store.py): what was heard word for word, what was typed, the timings, and
+its audio (data_dir()/dictations), for the user to look back on.
 """
 
 from __future__ import annotations
 
+import shutil
 import threading
 import time
 import unicodedata
+import wave
+from datetime import datetime
 from difflib import SequenceMatcher
 
 import numpy as np
 
-from . import languages, llm, rules
-from .asr import transcribe
+from . import languages, llm, models as catalog, rules, store
+from .asr import SAMPLE_RATE, transcribe
 from .cleanup import clean
 from .translate import translate
 
-MIN_AUDIO = 16000 // 4  # under 0.25 s is a mis-press, not speech
+MIN_AUDIO = SAMPLE_RATE // 4  # under 0.25 s is a mis-press, not speech
+# The steps a dictation can take, as `timings` keys and as the pill names them.
+STEPS = (("load", "load models"), ("recognize", "recognize"), ("start_llm", "start language model"),
+         ("polish", "polish"), ("translate", "translate"))
 
 POLISH = (
     "You turn dictated speech into the text its speaker meant to type. {write} "
@@ -49,6 +60,37 @@ def polish(text: str, lang: str | None, target: str | None) -> str:
     return result
 
 
+def summary(timings: dict, problem: str | None = None) -> str:
+    """"recognize 0.03 s · polish 0.42 s": where a dictation's wait went."""
+    parts = [f"{label} {seconds(timings[key])}" for key, label in STEPS if key in timings]
+    on_cpu = [what for what, key in (("speech", "asr_device"), ("language", "llm_device"))
+              if timings.get(key) == "cpu"]
+    if on_cpu:
+        parts.append(f"{' and '.join(on_cpu)} model{'s' if len(on_cpu) > 1 else ''} on the CPU")
+    if problem:
+        parts.append(problem)
+    return " · ".join(parts)
+
+
+def seconds(s: float) -> str:
+    """0.03 s, 0.42 s, 3.4 s: two figures, so the short steps do not read as no time."""
+    return f"{s:.2f} s" if s < 1 else f"{s:.1f} s"
+
+
+def audio_dir():
+    return catalog.data_dir() / "dictations"
+
+
+def clear_history() -> None:
+    """Forget every dictation kept: rows and audio."""
+    store.clear_dictations()
+    shutil.rmtree(audio_dir(), ignore_errors=True)
+
+
+def _since(start: float) -> float:
+    return round(time.monotonic() - start, 3)
+
+
 def _size(text: str) -> int:
     """How long `text` is, about the same in any script: a wide (CJK) character
     says what three Latin or Cyrillic letters do."""
@@ -67,6 +109,7 @@ class Dictation:
         self.mic = None             # the device being listened to
         self.chunks: list[np.ndarray] = []
         self.busy = False
+        self.released = 0.0         # when the hotkey let go: the wait is timed from here
 
     @property
     def listening(self) -> bool:
@@ -91,6 +134,9 @@ class Dictation:
                 self.controller.emit("dictation", state="ready", error=f"Microphone: {e}")
                 return
         self.controller.emit("dictation", state="listening")
+        # Load what it needs while the user speaks: after the models were unloaded,
+        # that is seconds the user would otherwise wait after letting go.
+        threading.Thread(target=self.controller.prepare_dictation, daemon=True).start()
 
     def _heard(self, pcm: np.ndarray) -> None:
         self.chunks.append(pcm)
@@ -102,6 +148,7 @@ class Dictation:
             if capture is None:
                 return
             self.busy = True
+            self.released = time.monotonic()
         capture.stop()
         pcm = np.concatenate(self.chunks) if self.chunks else np.zeros(0, np.float32)
         threading.Thread(target=self._finish, args=(pcm,), daemon=True).start()
@@ -112,6 +159,7 @@ class Dictation:
         if capture:
             capture.stop()
             self.controller.emit("dictation", state="ready", note="Cancelled")
+            self.controller.after_use()  # what the press loaded is freed in time
 
     def _finish(self, pcm: np.ndarray) -> None:
         try:
@@ -122,12 +170,15 @@ class Dictation:
                 self.controller.emit("dictation", state="ready", error=f"No sound from {self.mic.label}: "
                                      "it is muted. Unmute it or pick another mic on the Meeting page.")
                 return
-            self.controller.emit("dictation", state="working")
             result = self.run(pcm)
             if result:
                 self.paste(result["typed"])
+                result["timings"]["total"] = _since(self.released)
+                result["summary"] = summary(result["timings"], result.pop("problem"))
             self.controller.emit("dictation", state="ready", result=result,
                                  note=None if result else "Nothing heard")
+            if result and self.controller.settings["keep_dictations"]:
+                self._keep(result, pcm)
         except Exception as e:
             self.controller.emit("dictation", state="ready", error=f"Dictation: {e}")
         finally:
@@ -136,41 +187,97 @@ class Dictation:
             self.controller.after_use()
 
     def run(self, pcm: np.ndarray) -> dict | None:
-        """Speech -> what to type (polished or translated as the settings say)."""
+        """Speech -> what to type (polished or translated as the settings say),
+        with the time each step took. `problem`: a step that failed and was skipped."""
         settings = self.controller.settings
+        timings = {"speech": round(len(pcm) / SAMPLE_RATE, 1)}
         models = self.controller.models_for_use()
+        if not models.loaded("final"):  # unloaded: loading since the press, or still to load
+            self._step("Loading speech models")
+            start = time.monotonic()
+            models.final
+            timings["load"] = _since(start)
+        self._step("Recognizing")
+        start = time.monotonic()
         peak = float(np.abs(pcm).max()) or 1.0
-        pcm = np.clip(pcm * min(20.0, 0.5 / peak), -1.0, 1.0)  # dictation is close-talk: peak-normalize
+        loud = np.clip(pcm * min(20.0, 0.5 / peak), -1.0, 1.0)  # dictation is close-talk: peak-normalize
         with models.final.session() as session:
-            parts = transcribe(session, models.final, pcm, settings["dictation_language"],
+            parts = transcribe(session, models.final, loud, settings["dictation_language"],
                                settings["vocabulary"])
+        timings["recognize"] = _since(start)
+        timings["asr_device"] = "cpu" if models.final.backend.lower().startswith("cpu") else "gpu"  # "CPU", "Vulkan"
         lang = next((p.lang for p in parts if p.lang), settings["dictation_language"])
-        text = rules.apply(clean(" ".join(p.text for p in parts), lang), settings["replacements"])
+        heard = " ".join(p.text for p in parts)
+        text = rules.apply(clean(heard, lang), settings["replacements"])
         if not text:
             return None
-        return {"text": text, "typed": self.typed(text, lang), "lang": lang, "at": time.time()}
+        typed, problem = self.typed(text, lang, timings)
+        return {"heard": heard, "text": text, "typed": typed, "lang": lang,
+                "at": datetime.now().isoformat(timespec="milliseconds"), "style": settings["dictation_style"],
+                "target": settings["dictation_target"] or None, "timings": timings, "problem": problem}
 
-    def typed(self, text: str, lang: str | None) -> str:
-        """What to type for `text` heard in `lang`. A failure is reported and the
-        next best typed: the exact style, or the text as said."""
+    def typed(self, text: str, lang: str | None, timings: dict) -> tuple[str, str | None]:
+        """What to type for `text` heard in `lang`, and what went wrong if anything.
+        A failure is reported and the next best typed: the exact style, or the text as said."""
         settings = self.controller.settings
         target = settings["dictation_target"]
+        translating = bool(target) and languages.base(lang) != languages.base(target)
+        if settings["dictation_style"] == "polish" or translating:
+            self._start_llm(timings)
+        problem = None
         if settings["dictation_style"] == "polish":
-            self.controller.emit("dictation", state="working", step="Polishing")
+            self._step("Polishing")
+            start = time.monotonic()
             try:
-                return polish(text, lang, target)
+                return polish(text, lang, target), None
             except llm.Unavailable as e:  # it could not translate either
                 self.controller.emit("dictation", state="working", error=f"Typed as said: {e}")
-                return text
+                return text, "not polished"
             except Exception as e:
                 self.controller.emit("dictation", state="working", error=f"Not polished: {e}")
-        if target and languages.base(lang) != languages.base(target):
-            self.controller.emit("dictation", state="working", step="Translating")
+                problem = "not polished"
+            finally:
+                timings["polish"] = _since(start)
+        if translating:
+            self._step("Translating")
+            start = time.monotonic()
             try:
                 typed = translate(text, lang, target, terms=settings["vocabulary"])
             except Exception as e:  # type what was said rather than nothing
                 self.controller.emit("dictation", state="working", error=f"Not translated: {e}")
-                return text
+                return text, "not translated"
+            finally:
+                timings["translate"] = _since(start)
             if SequenceMatcher(None, text.lower(), typed.lower()).ratio() < 0.8:
-                return typed  # else it was in the target language already
-        return text
+                return typed, problem  # else it was in the target language already
+        return text, problem
+
+    def _start_llm(self, timings: dict) -> None:
+        """Wait for the language model if it is starting (or start it), timed:
+        unloaded with the speech models, it takes seconds to come back."""
+        if not llm.running():
+            self._step("Starting the language model")
+            start = time.monotonic()
+            self.controller.prepare_llm()
+            timings["start_llm"] = _since(start)
+        if llm.running():
+            timings["llm_device"] = "cpu" if llm.on_cpu() else "gpu"
+
+    def _step(self, step: str) -> None:
+        self.controller.emit("dictation", state="working", step=step)
+
+    def _keep(self, result: dict, pcm: np.ndarray) -> None:
+        """Into the history: the row, and the audio as heard (before any gain)."""
+        try:
+            folder = audio_dir()
+            folder.mkdir(parents=True, exist_ok=True)
+            name = result["at"].replace("T", "_").replace(":", "-").replace(".", "-") + ".wav"
+            with wave.open(str(folder / name), "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(SAMPLE_RATE)
+                w.writeframes((np.clip(pcm, -1.0, 1.0) * 32767).astype(np.int16).tobytes())
+            store.add_dictation(result["at"], result["lang"], result["heard"], result["text"], result["typed"],
+                                result["style"], result["target"], name, result["timings"])
+        except Exception as e:  # it was typed: losing the history entry is not worth more than a note
+            self.controller.emit("error", message=f"Dictation not kept in the history: {e}")

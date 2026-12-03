@@ -33,7 +33,8 @@ class Diarizer:
     """Feed it the audio to diarize (the meeting's, without your mic) on the
     recognizer's timeline; `add` sentences by their sample span on that same
     timeline; it calls `on_speaker(sentence_id, number)` with speakers numbered
-    1, 2, ... by first appearance, again if a number changes."""
+    1, 2, ... by first appearance, again if a number changes. `model()` gives
+    the diarization model, loading it if need be."""
 
     def __init__(self, model, on_speaker, on_error):
         self.model = model
@@ -81,7 +82,7 @@ class Diarizer:
 
     def _run(self) -> None:
         try:
-            with self.model.diarize_session() as session:
+            with self.model().diarize_session() as session:
                 while not self.stopping.wait(STEP_S):
                     self.step(session, final=False)
                 self.step(session, final=True)
@@ -153,7 +154,7 @@ class Diarizer:
         present = {n for n, s in talk.items() if s >= MIN_VOICE}
         absent = sorted((n for n in self.voices if n not in present),
                         key=lambda n: self.last_heard[n], reverse=True)
-        return absent[:max(0, self.model.diarize_info.max_speakers - len(present))]
+        return absent[:max(0, self.model().diarize_info.max_speakers - len(present))]
 
     def _match(self, local, segments, spans) -> dict[int, int]:
         """This round's label -> speaker number, one to one, strongest evidence first:

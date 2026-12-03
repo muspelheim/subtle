@@ -19,14 +19,16 @@ DEFAULTS = {
     "dictation_mode": "hold",    # "hold" the hotkey, or "toggle" it
     "dictation_overlay": True,   # the on-screen pill while listening and working
     "dictation_style": "polish",  # "polish": the language model tidies it up (and translates); "exact": as said
+    "keep_dictations": True,     # the history: what was said and typed, timings, audio (dictation.py)
     # Models
     "final_model": models.DEFAULT_FINAL,
     "vocabulary": [],
     "replacements": [],          # [{"from": "cloud code", "to": "Claude Code"}]: corrections (rules.py)
-    "unload_after_min": 15,      # free the GPU after this long unused; 0 = never
+    "unload_after_min": 5,       # models load when used and are freed after this long unused; 0 = never
     # Hotkeys. Dictation: Ctrl+Space is Handy's, Ctrl+Alt+Space the Claude app's.
     "hotkey_meeting": "<ctrl>+<alt>+m",
     "hotkey_dictation": "<ctrl>+<shift>+<space>",
+    "full_screen_hotkeys": False,  # in a game or a full-screen video the keys are the app's
     # App
     "tray": True,
     "start_hidden": False,

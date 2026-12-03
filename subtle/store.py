@@ -5,7 +5,7 @@ while Subtle writes. Each write commits at once, so a crash keeps everything
 heard so far. Session folders keep audio.wav and transcript.md (an export
 written at the end); the database is what History, search and Claude read.
 
-Schema (PRAGMA user_version = 1):
+Schema (PRAGMA user_version = 2):
 
     sessions
       id          TEXT PRIMARY KEY  folder name, e.g. 2026-12-02_18-29-19 (files: ..._file)
@@ -36,6 +36,18 @@ Schema (PRAGMA user_version = 1):
                    rowid = sentences.id, kept in sync by triggers on sentences.
                    It holds its own copy with ё folded to е (Russian writes both),
                    so queries fold ё too, and snippets show е.
+
+    dictations     every dictation, kept unless the user turns it off; not searched, never shown to Claude
+      id          INTEGER PRIMARY KEY
+      at          TEXT NOT NULL     local time, ISO with milliseconds
+      lang        TEXT              the locale it was spoken in, NULL = unknown
+      heard       TEXT NOT NULL     word for word, as recognized
+      text        TEXT NOT NULL     fillers and stutters out, corrections applied
+      typed       TEXT NOT NULL     what was pasted: polished or translated, or `text`
+      style       TEXT NOT NULL     'polish' | 'exact'
+      target      TEXT              the language it was typed in, NULL = as spoken
+      audio       TEXT              file name of its 16 kHz wav in data_dir()/dictations, NULL = not kept
+      timings     TEXT NOT NULL     JSON: seconds each step took, and on which device (dictation.py)
 
 search() snippets wrap matched words in MARK (U+0002 … U+0003): escape the
 text for HTML first, then turn the markers into <mark> tags.
@@ -99,7 +111,19 @@ END;
 CREATE TRIGGER IF NOT EXISTS sentences_delete AFTER DELETE ON sentences BEGIN
     DELETE FROM sentences_fts WHERE rowid = old.id;
 END;
-PRAGMA user_version = 1;
+CREATE TABLE IF NOT EXISTS dictations (
+    id INTEGER PRIMARY KEY,
+    at TEXT NOT NULL,
+    lang TEXT,
+    heard TEXT NOT NULL,
+    text TEXT NOT NULL,
+    typed TEXT NOT NULL,
+    style TEXT NOT NULL,
+    target TEXT,
+    audio TEXT,
+    timings TEXT NOT NULL
+);
+PRAGMA user_version = 2;
 """
 
 _lock = threading.Lock()  # one connection per process, shared by the pipeline's threads
@@ -202,6 +226,23 @@ def delete_session(session: str) -> None:
 
 
 # ---- reading ----------------------------------------------------------------
+
+def add_dictation(at: str, lang: str | None, heard: str, text: str, typed: str, style: str,
+                  target: str | None, audio: str | None, timings: dict) -> None:
+    _write("INSERT INTO dictations (at, lang, heard, text, typed, style, target, audio, timings) "
+           "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", at, lang, heard, text, typed, style, target, audio, json.dumps(timings))
+
+
+def list_dictations(limit: int = 50) -> list[dict]:
+    """The newest dictations first."""
+    with _lock:
+        rows = _db().execute("SELECT * FROM dictations ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    return [{**dict(row), "timings": json.loads(row["timings"])} for row in rows]
+
+
+def clear_dictations() -> None:
+    _write("DELETE FROM dictations")
+
 
 def list_sessions(limit: int | None = None) -> list[dict]:
     """Newest first, with `minutes` and a `preview` (the first two sentences)."""
