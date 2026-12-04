@@ -1,0 +1,543 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-04T01:34:56+00:00",
+  "title": "Design System: Subtle",
+  "extensions": {
+    "colorMeta": {
+      "raspberry-signal": {
+        "role": "primary",
+        "displayName": "Raspberry Signal",
+        "canonical": "oklch(63.3% 0.196 2.7)",
+        "tonalRamp": [
+          "#15060a",
+          "#440920",
+          "#790038",
+          "#ad0053",
+          "#d43873",
+          "#f06b95",
+          "#fca9be",
+          "#ffe7ed"
+        ]
+      },
+      "raspberry-signal-hover": {
+        "role": "primary",
+        "displayName": "Raspberry Signal Hover",
+        "canonical": "oklch(68.6% 0.180 3.1)",
+        "tonalRamp": [
+          "#14060a",
+          "#420d20",
+          "#750c38",
+          "#a81654",
+          "#ce4173",
+          "#eb7195",
+          "#f8abbe",
+          "#ffe7ed"
+        ]
+      },
+      "night-charcoal": {
+        "role": "neutral",
+        "displayName": "Night Charcoal",
+        "canonical": "oklch(21.9% 0.002 67.7)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#242423",
+          "#403f3f",
+          "#5e5d5c",
+          "#7e7d7c",
+          "#9f9e9d",
+          "#c4c4c3",
+          "#eeeeee"
+        ]
+      },
+      "sidebar-umber": {
+        "role": "neutral",
+        "displayName": "Sidebar Umber",
+        "canonical": "oklch(19.6% 0.003 67.7)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#242423",
+          "#403f3f",
+          "#5f5d5c",
+          "#7e7d7c",
+          "#9f9e9d",
+          "#c5c4c3",
+          "#eeeeee"
+        ]
+      },
+      "panel-charcoal": {
+        "role": "neutral",
+        "displayName": "Panel Charcoal",
+        "canonical": "oklch(25.2% 0.004 84.6)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#242423",
+          "#40403e",
+          "#5f5d5b",
+          "#7e7d7b",
+          "#9f9e9c",
+          "#c5c4c2",
+          "#eeeeee"
+        ]
+      },
+      "raised-charcoal": {
+        "role": "neutral",
+        "displayName": "Raised Charcoal",
+        "canonical": "oklch(28.2% 0.005 67.6)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252423",
+          "#413f3e",
+          "#5f5d5b",
+          "#7f7d7a",
+          "#a09e9c",
+          "#c5c4c2",
+          "#efeeee"
+        ]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "oklch(31.5% 0.007 67.6)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252422",
+          "#423f3d",
+          "#605d5a",
+          "#807c79",
+          "#a19e9b",
+          "#c6c4c2",
+          "#efeeee"
+        ]
+      },
+      "hairline-strong": {
+        "role": "neutral",
+        "displayName": "Hairline Strong",
+        "canonical": "oklch(37.8% 0.009 67.6)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#252422",
+          "#423f3c",
+          "#615d58",
+          "#817c78",
+          "#a29e9a",
+          "#c6c3c1",
+          "#efeeed"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "oklch(93.8% 0.009 78.3)",
+        "tonalRamp": [
+          "#0b0b0a",
+          "#252422",
+          "#423f3c",
+          "#605d58",
+          "#807d77",
+          "#a19e99",
+          "#c6c4c1",
+          "#efeeed"
+        ]
+      },
+      "ash": {
+        "role": "neutral",
+        "displayName": "Ash",
+        "canonical": "oklch(70.5% 0.015 78.2)",
+        "tonalRamp": [
+          "#0c0b0a",
+          "#262420",
+          "#433f39",
+          "#625d55",
+          "#827c74",
+          "#a39e96",
+          "#c7c4bf",
+          "#efeeed"
+        ]
+      },
+      "smoke": {
+        "role": "neutral",
+        "displayName": "Smoke",
+        "canonical": "oklch(53.1% 0.014 75.3)",
+        "tonalRamp": [
+          "#0c0b0a",
+          "#262421",
+          "#433f39",
+          "#625d55",
+          "#827c74",
+          "#a39d96",
+          "#c7c3bf",
+          "#efeeed"
+        ]
+      },
+      "ok-green": {
+        "role": "tertiary",
+        "displayName": "OK Green",
+        "canonical": "oklch(74.9% 0.127 158.9)",
+        "tonalRamp": [
+          "#050e08",
+          "#022c19",
+          "#004f2c",
+          "#007242",
+          "#1e9361",
+          "#5cb385",
+          "#a1d2b5",
+          "#e4f3ea"
+        ]
+      },
+      "warn-coral": {
+        "role": "tertiary",
+        "displayName": "Warn Coral",
+        "canonical": "oklch(69.8% 0.158 22.0)",
+        "tonalRamp": [
+          "#140707",
+          "#401213",
+          "#731a20",
+          "#a42a32",
+          "#ca4e51",
+          "#e77978",
+          "#f5b0ac",
+          "#fee9e7"
+        ]
+      },
+      "voice-blue": {
+        "role": "secondary",
+        "displayName": "Voice Blue",
+        "canonical": "oklch(72.7% 0.143 257.1)",
+        "tonalRamp": [
+          "#060b14",
+          "#0d2443",
+          "#123e78",
+          "#1f5cac",
+          "#417dd0",
+          "#6ca0ea",
+          "#a6c6f4",
+          "#e6effd"
+        ]
+      },
+      "voice-amber": {
+        "role": "secondary",
+        "displayName": "Voice Amber",
+        "canonical": "oklch(81.1% 0.129 73.9)",
+        "tonalRamp": [
+          "#100a04",
+          "#351f00",
+          "#5e3500",
+          "#874f00",
+          "#aa6f00",
+          "#c79349",
+          "#debe95",
+          "#f7ede1"
+        ]
+      },
+      "voice-green": {
+        "role": "secondary",
+        "displayName": "Voice Green",
+        "canonical": "oklch(80.0% 0.125 157.4)",
+        "tonalRamp": [
+          "#050e08",
+          "#042c19",
+          "#004e2a",
+          "#007240",
+          "#27935f",
+          "#60b384",
+          "#a2d1b4",
+          "#e5f3ea"
+        ]
+      },
+      "voice-pink": {
+        "role": "secondary",
+        "displayName": "Voice Pink",
+        "canonical": "oklch(73.0% 0.158 351.4)",
+        "tonalRamp": [
+          "#13070c",
+          "#3d1228",
+          "#6c1b47",
+          "#9b2b68",
+          "#c04e88",
+          "#dd79a8",
+          "#eeafca",
+          "#fce8f0"
+        ]
+      },
+      "me-violet": {
+        "role": "secondary",
+        "displayName": "Me Violet",
+        "canonical": "oklch(72.5% 0.165 298.2)",
+        "tonalRamp": [
+          "#0c0914",
+          "#291a43",
+          "#4a2b79",
+          "#6b40ac",
+          "#8b62d1",
+          "#aa89ea",
+          "#cbb9f5",
+          "#f0ebfd"
+        ]
+      },
+      "raspberry-signal-soft": {
+        "role": "primary",
+        "displayName": "Raspberry Signal Soft",
+        "canonical": "rgba(227, 71, 127, .14)"
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Page titles."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "The dictation card's state line."
+      },
+      "transcript": {
+        "displayName": "Transcript",
+        "purpose": "The translated (or only) meeting line: the largest recurring text."
+      },
+      "transcript-live": {
+        "displayName": "Transcript Live",
+        "purpose": "Live preview while someone speaks; italic, Smoke."
+      },
+      "summary": {
+        "displayName": "Summary",
+        "purpose": "The notes summary paragraph."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Everything else, including controls."
+      },
+      "caption": {
+        "displayName": "Caption",
+        "purpose": "Descriptions, metadata, timestamps."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Uppercase section and field labels in Smoke."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Hotkeys, code, commands, kbd."
+      }
+    },
+    "shadows": [
+      {
+        "name": "float",
+        "value": "0 6px 20px rgba(0,0,0,.35)",
+        "purpose": "The 'jump to latest' button floating over the feed."
+      },
+      {
+        "name": "overlay",
+        "value": "0 10px 30px rgba(0,0,0,.4)",
+        "purpose": "Toasts."
+      },
+      {
+        "name": "inset-ring",
+        "value": "0 0 0 1px var(--line-2) inset",
+        "purpose": "The Record button while recording."
+      },
+      {
+        "name": "focus-ring",
+        "value": "0 0 0 3px var(--panel-2), 0 0 0 4px var(--accent)",
+        "purpose": "A transcript line being corrected."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state",
+        "value": ".15s",
+        "purpose": "Background, colour and border transitions on controls."
+      },
+      {
+        "name": "toggle",
+        "value": ".2s",
+        "purpose": "Toggle track and knob."
+      },
+      {
+        "name": "enter",
+        "value": "opacity 0 + translateY(4px) → rest, .2–.25s ease-out",
+        "purpose": "New transcript lines, toasts, the notes strip, correction suggestions."
+      },
+      {
+        "name": "pulse",
+        "value": "opacity → .35 and back, .7–1.4s ease-in-out, infinite",
+        "purpose": "Only while live: recording, listening, working."
+      },
+      {
+        "name": "press",
+        "value": "scale(.97), .1s",
+        "purpose": "The Record button."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "prefers-reduced-motion: reduce → no animation or transition",
+        "purpose": "Global."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "rail",
+        "value": "760px",
+        "purpose": "At or below: the sidebar becomes a 64px icon rail."
+      },
+      {
+        "name": "compact",
+        "value": "560px",
+        "purpose": "At or below: tighter page padding; rows and list items wrap."
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Record Button",
+      "kind": "button",
+      "refersTo": "button-record",
+      "description": "Starts a meeting: the one Raspberry pill in the toolbar.",
+      "html": "<button class=\"ds-record\"><span class=\"ds-record-dot\"></span>Start</button>",
+      "css": ".ds-record { display: inline-flex; align-items: center; gap: 9px; height: 36px; padding: 0 18px 0 14px; border: 0; border-radius: 999px; background: var(--accent, #e3477f); color: #fff; font: 14px/1.45 \"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif; font-weight: 600; cursor: pointer; transition: background .15s, transform .1s; } .ds-record:hover { background: var(--accent-hover, #f0618f); } .ds-record:active { transform: scale(.97); } .ds-record:focus-visible { outline: 2px solid var(--text, #eeeae4); outline-offset: 2px; } .ds-record-dot { width: 10px; height: 10px; border-radius: 50%; background: #fff; }"
+    },
+    {
+      "name": "Record Button (recording)",
+      "kind": "button",
+      "refersTo": "button-record-on",
+      "description": "While recording: a quiet outlined pill with a Raspberry stop square.",
+      "html": "<button class=\"ds-record-on\"><span class=\"ds-record-stop\"></span>Stop</button>",
+      "css": ".ds-record-on { display: inline-flex; align-items: center; gap: 9px; height: 36px; padding: 0 18px 0 14px; border: 0; border-radius: 999px; background: var(--panel-2, #2b2927); color: var(--text, #eeeae4); box-shadow: 0 0 0 1px var(--line-2, #45413d) inset; font: 14px/1.45 \"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif; font-weight: 600; cursor: pointer; transition: background .15s, transform .1s; } .ds-record-on:active { transform: scale(.97); } .ds-record-on:focus-visible { outline: 2px solid var(--accent, #e3477f); outline-offset: 2px; } .ds-record-stop { width: 10px; height: 10px; border-radius: 2px; background: var(--accent, #e3477f); }"
+    },
+    {
+      "name": "Button",
+      "kind": "button",
+      "refersTo": "button",
+      "description": "The default action: plain, outlined, quiet until hovered.",
+      "html": "<button class=\"ds-btn\">Open folder</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 13px; border-radius: 8px; border: 1px solid var(--line-2, #45413d); background: var(--panel, #232220); color: var(--text, #eeeae4); font: 14px/1.45 \"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif; cursor: pointer; transition: all .15s; white-space: nowrap; } .ds-btn:hover { border-color: var(--dim, #a59f96); } .ds-btn:focus-visible { outline: none; border-color: var(--accent, #e3477f); }"
+    },
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one primary action of a view.",
+      "html": "<button class=\"ds-btn-primary\">Add to Claude Desktop</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 13px; border-radius: 8px; border: 1px solid var(--accent, #e3477f); background: var(--accent, #e3477f); color: #fff; font: 14px/1.45 \"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif; cursor: pointer; transition: all .15s; white-space: nowrap; } .ds-btn-primary:hover { background: var(--accent-hover, #f0618f); border-color: var(--accent-hover, #f0618f); } .ds-btn-primary:focus-visible { outline: 2px solid var(--text, #eeeae4); outline-offset: 2px; }"
+    },
+    {
+      "name": "Select",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Selects and text fields: Panel fill, hairline, Raspberry border on focus.",
+      "html": "<label class=\"ds-field\"><span>Translate to</span><select class=\"ds-select\"><option>Russian</option><option>English</option></select></label>",
+      "css": ".ds-field { display: inline-flex; flex-direction: column; gap: 3px; } .ds-field > span { font: 600 11px/1.45 \"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif; color: var(--faint, #716b63); text-transform: uppercase; letter-spacing: .5px; padding-left: 2px; } .ds-select { appearance: none; height: 32px; width: 168px; padding: 0 28px 0 10px; border-radius: 8px; border: 1px solid var(--line, #34312e); background: var(--panel, #232220) url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a59f96' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E\") no-repeat right 10px center; color: var(--text, #eeeae4); font: 14px/1.45 \"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif; outline: none; cursor: pointer; transition: border-color .15s; } .ds-select:hover { border-color: var(--line-2, #45413d); } .ds-select:focus-visible { border-color: var(--accent, #e3477f); }"
+    },
+    {
+      "name": "Search",
+      "kind": "input",
+      "refersTo": "search",
+      "description": "History search across originals and translations.",
+      "html": "<label class=\"ds-search\"><svg viewBox=\"0 0 24 24\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><path d=\"m20 20-3.5-3.5\"/></svg><input type=\"search\" placeholder=\"Search meetings\"></label>",
+      "css": ".ds-search { position: relative; display: block; width: 320px; } .ds-search svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--faint, #716b63); pointer-events: none; } .ds-search input { width: 100%; height: 38px; padding: 0 12px 0 36px; border-radius: 10px; border: 1px solid var(--line, #34312e); background: var(--panel, #232220); color: var(--text, #eeeae4); font: 14px/1.45 \"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif; outline: none; transition: border-color .15s; } .ds-search input:hover { border-color: var(--line-2, #45413d); } .ds-search input:focus-visible { border-color: var(--accent, #e3477f); }"
+    },
+    {
+      "name": "Toggle",
+      "kind": "custom",
+      "refersTo": "toggle-on",
+      "description": "Settings switches: hairline track off, Raspberry track on.",
+      "html": "<button class=\"ds-toggle ds-toggle-on\" aria-pressed=\"true\" aria-label=\"Keep dictations\"></button> <button class=\"ds-toggle\" aria-pressed=\"false\" aria-label=\"Start hidden\"></button>",
+      "css": ".ds-toggle { position: relative; width: 40px; height: 22px; border-radius: 999px; background: var(--line-2, #45413d); border: 0; cursor: pointer; transition: background .2s; vertical-align: middle; } .ds-toggle::after { content: \"\"; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .2s; } .ds-toggle-on { background: var(--accent, #e3477f); } .ds-toggle-on::after { transform: translateX(18px); } .ds-toggle:focus-visible { outline: 2px solid var(--accent, #e3477f); outline-offset: 2px; }"
+    },
+    {
+      "name": "Sidebar Navigation",
+      "kind": "nav",
+      "refersTo": "nav-item-active",
+      "description": "The sidebar: Ash items, the active one raised with a Raspberry icon, a pulsing dot while recording.",
+      "html": "<nav class=\"ds-nav\"><button class=\"ds-nav-item ds-nav-active\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"9\" y=\"3\" width=\"6\" height=\"11\" rx=\"3\"/><path d=\"M5 11a7 7 0 0 0 14 0M12 18v3\"/></svg>Dictation</button><button class=\"ds-nav-item\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect x=\"9\" y=\"3\" width=\"6\" height=\"11\" rx=\"3\"/><path d=\"M5 11a7 7 0 0 0 14 0M12 18v3\"/></svg>Meeting<span class=\"ds-rec-dot\"></span></button></nav>",
+      "css": ".ds-nav { display: flex; flex-direction: column; gap: 2px; width: 188px; padding: 10px; background: var(--sidebar, #161514); } .ds-nav-item { display: flex; align-items: center; gap: 11px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--dim, #a59f96); font: 14px/1.45 \"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif; text-align: left; cursor: pointer; transition: background .15s, color .15s; } .ds-nav-item:hover { background: var(--panel, #232220); color: var(--text, #eeeae4); } .ds-nav-item:focus-visible { outline: 2px solid var(--accent, #e3477f); outline-offset: -2px; } .ds-nav-active { background: var(--panel-2, #2b2927); color: var(--text, #eeeae4); } .ds-nav-active svg { color: var(--accent, #e3477f); } .ds-rec-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent, #e3477f); margin-left: auto; animation: ds-pulse 1.4s ease-in-out infinite; } @keyframes ds-pulse { 50% { opacity: .35; } } @media (prefers-reduced-motion: reduce) { .ds-rec-dot { animation: none; } }"
+    },
+    {
+      "name": "Status Chip",
+      "kind": "chip",
+      "refersTo": "tag",
+      "description": "Model and translator state in the sidebar: a dot plus Ash text.",
+      "html": "<div class=\"ds-chips\"><span class=\"ds-chip ds-chip-ok\">Speech models ready</span><span class=\"ds-chip ds-chip-busy\">Starting the language model</span></div>",
+      "css": ".ds-chips { display: flex; flex-direction: column; gap: 6px; font: 12px/1.45 \"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif; color: var(--dim, #a59f96); } .ds-chip { display: inline-flex; align-items: center; gap: 7px; } .ds-chip::before { content: \"\"; width: 7px; height: 7px; border-radius: 50%; background: var(--faint, #716b63); } .ds-chip-ok::before { background: var(--ok, #5cc690); } .ds-chip-busy::before { background: var(--spk2, #f3b45a); animation: ds-chip-pulse 1.2s ease-in-out infinite; } @keyframes ds-chip-pulse { 50% { opacity: .35; } } @media (prefers-reduced-motion: reduce) { .ds-chip-busy::before { animation: none; } }"
+    },
+    {
+      "name": "Transcript Line",
+      "kind": "custom",
+      "refersTo": "transcript",
+      "description": "A speaker header, then the original in Ash and the translation at 19px, behind the speaker's rule.",
+      "html": "<div class=\"ds-entry\"><div class=\"ds-who\"><i></i>Speaker 1 <span class=\"ds-t\">12:04</span></div><div class=\"ds-line\"><div class=\"ds-orig\"><span class=\"ds-lang\">EN</span>We moved the deadline to Thursday.</div><div class=\"ds-tr\">Мы перенесли срок на четверг.</div></div></div>",
+      "css": ".ds-entry { font: 14px/1.45 \"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif; color: var(--text, #eeeae4); max-width: 560px; } .ds-who { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 12px; font-weight: 600; letter-spacing: .3px; color: var(--spk1, #6aa8ff); } .ds-who i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; } .ds-t { color: var(--faint, #716b63); font-weight: 400; font-variant-numeric: tabular-nums; } .ds-line { padding: 3px 0 7px 16px; margin-left: 3px; border-left: 2px solid color-mix(in srgb, var(--spk1, #6aa8ff) 45%, transparent); } .ds-orig { color: var(--dim, #a59f96); font-size: 13.5px; } .ds-lang { font-size: 10.5px; font-weight: 700; color: var(--faint, #716b63); border: 1px solid var(--line-2, #45413d); border-radius: 4px; padding: 0 4px; margin-right: 7px; vertical-align: 1px; } .ds-tr { font-size: 19px; line-height: 1.4; margin-top: 2px; }"
+    },
+    {
+      "name": "Dictation Pill",
+      "kind": "custom",
+      "refersTo": "dictation-pill",
+      "description": "The native overlay at the bottom of the screen while dictating (drawn in subtle/overlay.py; this is its CSS likeness).",
+      "html": "<div class=\"ds-pill\"><span class=\"ds-bars\"><i style=\"height:7px\"></i><i style=\"height:13px\"></i><i style=\"height:19px\"></i><i style=\"height:11px\"></i><i style=\"height:16px\"></i></span>Listening<span class=\"ds-pill-detail\">4.2 s</span></div>",
+      "css": ".ds-pill { display: inline-flex; align-items: center; gap: 10px; height: 40px; padding: 0 16px; border-radius: 999px; background: rgba(27,26,25,.93); box-shadow: 0 0 0 1px rgba(255,255,255,.12) inset; color: var(--text, #eeeae4); font: 14px/1 \"Segoe UI\", system-ui, sans-serif; } .ds-bars { display: inline-flex; align-items: center; gap: 2px; width: 22px; height: 22px; } .ds-bars i { width: 2.5px; border-radius: 2px; background: var(--accent, #e3477f); } .ds-pill-detail { color: var(--dim, #a59f96); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Second Ear",
+    "overview": "Subtle listens alongside the user. It is soft, warm and always on in the background, and it speaks up only when it has something to say: a line someone just said, a translation, a note, a word pasted where the cursor was. The interface follows that role. Surfaces are a warm, low-lit charcoal. Chrome is small and quiet, at 11–14px in muted ash and smoke. The content is set large and calm: the translated line of a meeting is the biggest recurring text in the app. One colour, Raspberry Signal, means \"listening, live, act here\", and nothing decorative competes with it.\n\nControls are native and familiar, so Subtle should feel like part of the operating system rather than a branded skin:\n- the system font (Segoe UI Variable on Windows, `system-ui` elsewhere);\n- ordinary buttons, selects, toggles and a sidebar;\n- 1px hairlines and modest radii.\n\nThe brand lives in the details:\n- the raspberry signal;\n- the round status dots that pulse while something is live;\n- the four speaker hues;\n- the dictation pill that floats over other apps without taking focus.\n\nDepth comes from tone, not shadow.\n\nThe theme follows the system's light or dark setting (owner's decision). Only the dark theme exists today, and it is the reference: every token below is its dark value. The light theme still has to be designed.\n\nSubtle never drifts into:\n- gamer or neon RGB looks;\n- SaaS dashboard looks: KPI cards, charts, marketing gradients, upsell banners;\n- a busy pro-audio tool: dense meters, knobs, waveforms everywhere.",
+    "keyCharacteristics": [
+      "Warm charcoal surfaces in three tones, separated by 1px hairlines; flat at rest.",
+      "One accent, Raspberry Signal, for live state, the primary action, focus, selection and progress.",
+      "System typography; the transcript at 19px is the visual centre, chrome at 11–14px.",
+      "Round dots as the status language, pulsing only while something is live.",
+      "Four speaker hues plus a violet for \"Me\", each tied to a voice.",
+      "Native-feeling controls: sidebar navigation, plain buttons, selects and toggles."
+    ],
+    "rules": [
+      {
+        "name": "The One Signal Rule",
+        "body": "Raspberry Signal means \"live, act here, focused, selected or progressing\". It never appears as decoration, as a large fill, or behind content. The logo gradient is the only place it mixes with other hues.",
+        "section": "colors"
+      },
+      {
+        "name": "The Voices Belong to People Rule",
+        "body": "Speaker hues identify voices. Voice Amber's second job as \"working\" is the one established exception; add no others.",
+        "section": "colors"
+      },
+      {
+        "name": "The Warm Ground Rule",
+        "body": "Neutrals stay warm: a hue near 70° with chroma under 0.01. They are never blue-grey and never pure grey.",
+        "section": "colors"
+      },
+      {
+        "name": "The Transcript Leads Rule",
+        "body": "On the meeting view, the transcript is the largest text on screen. Chrome stays between 11px and 14px, and a new element never outsizes the line being read.",
+        "section": "typography"
+      },
+      {
+        "name": "The Weight, Not Size Rule",
+        "body": "Emphasis inside chrome comes from weight (550–650) and Paper against Ash, not from extra size steps.",
+        "section": "typography"
+      },
+      {
+        "name": "The Float-Only Shadow Rule",
+        "body": "A shadow means \"this is above the page and will go away\". Cards, groups, rows and the sidebar never cast one.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** take every colour from the CSS custom properties on `:root` in `subtle/web/style.css`. A new colour becomes a token there first, and it gets a light value once the light theme exists.",
+      "**Do** write new UI against tokens only, so the light theme (owner's decision: follow the system) can be added by giving the tokens light values. Those values are not decided yet; the dark theme stays the reference until they are.",
+      "**Do** keep the pill's colours equal to the tokens. `subtle/overlay.py` has drifted from them:",
+      "**Do** move Me Violet into a `:root` token. It is hard-coded in `.sme` today.",
+      "**Do** keep a pending translation in the same line box as the finished one, so lines don't jump.",
+      "**Do** use `tabular-nums` for every time, duration, size and count.",
+      "**Do** let labels grow. The interface is to be localized broadly, so buttons and nav items must hold 30–40% longer words without clipping or wrapping into two lines.",
+      "**Do** honour reduced motion: `prefers-reduced-motion` turns off every animation and transition, as it does today."
+    ],
+    "donts": [
+      "**Don't** use neon, glows or RGB gradients. The logo's conic gradient (Raspberry, violet #8a5cf6, Voice Blue) is the only gradient in the system.",
+      "**Don't** add dashboard furniture: KPI cards, charts, marketing gradients or upsell banners inside the app.",
+      "**Don't** add meters, knobs or waveforms beyond the pill's five microphone bars and the four-bar speed glyph on the Models page.",
+      "**Don't** put a shadow on a resting card, group, row or the sidebar.",
+      "**Don't** use Raspberry Signal as a large fill, a background behind text, or decoration.",
+      "**Don't** make a pulse ambient. Pulsing means live right now (recording, listening, working); a static state never pulses.",
+      "**Don't** use Smoke for text the user must read to act: it is 3.3:1 on Night Charcoal.",
+      "**Don't** add more white-on-Raspberry text. It measures 3.8:1, below WCAG AA's 4.5:1 for 14px text, on the Record and primary buttons today.",
+      "**Don't** introduce blue-grey or pure-grey neutrals."
+    ]
+  }
+}
