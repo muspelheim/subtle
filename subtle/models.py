@@ -122,15 +122,14 @@ EARLIER = ("models", "llama.cpp", "sessions", "dictations", "settings.json", "su
 
 
 def migrate_data() -> None:
-    """Move an earlier Subtle's data into data_dir(), once (renames: instant on one
-    disk). Everything goes into a folder next to it, renamed to data_dir() at the
-    end, so data_dir() never holds half of it: if something is in use (that Subtle
-    still runs), what moved goes back, and what could not go back moves on at the
-    next start."""
-    if sys.platform == "win32":
-        old = Path(os.environ["LOCALAPPDATA"]) / "subtle"
-    else:
-        old = Path.home() / ".cache" / "subtle"
+    """Move an earlier Subtle's data (run.cmd's, Windows only) into data_dir(), once
+    (renames: instant on one disk). Everything goes into a folder next to it, renamed
+    to data_dir() at the end, so data_dir() never holds half of it: if something is in
+    use (that Subtle still runs), what moved goes back, and what could not go back
+    moves on at the next start."""
+    if sys.platform != "win32":
+        return
+    old = Path(os.environ["LOCALAPPDATA"]) / "subtle"
     new = data_dir()
     if new.exists():
         return
@@ -142,6 +141,8 @@ def migrate_data() -> None:
     moved = []
     try:
         for entry in found:
+            if (moving / entry.name).exists():  # the earlier Subtle made it again: never overwrite either
+                raise FileExistsError(f"both {entry} and {moving / entry.name} exist; keep one")
             os.replace(entry, moving / entry.name)
             moved.append(entry)
         os.replace(moving, new)

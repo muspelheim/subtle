@@ -6,8 +6,9 @@
 //! Windows runs the setup passively and it restarts the app; macOS and Linux swap
 //! the app and it restarts here. Each step goes to the core, which shows it in
 //! Settings. A version that could not be installed is not tried again by itself
-//! ("Check now" does), and a core that does not start looks for a version that
-//! mends it (`rescue`).
+//! ("Check now" does), and when the core does not start the shell offers a newer
+//! version, which may mend it (`newer`, `install_now`). Development builds (debug,
+//! or a core from `SUBTLE_CORE`) never update themselves.
 
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -15,7 +16,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
-use tauri_plugin_updater::UpdaterExt;
+use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::{send, stop_core, Shell};
 
@@ -25,10 +26,21 @@ const FIRST_CHECK: Duration = Duration::from_secs(20);
 const EVERY: Duration = Duration::from_secs(60 * 60);
 const IDLE_POLL: Duration = Duration::from_secs(30);
 
+/// Why this build does not update itself, if it does not.
+fn off() -> Option<&'static str> {
+    if PUBKEY.starts_with("PLACEHOLDER") {
+        Some("this build has no update key")
+    } else if cfg!(debug_assertions) || std::env::var_os("SUBTLE_CORE").is_some() {
+        Some("a development build does not update itself")
+    } else {
+        None
+    }
+}
+
 pub fn start(app: &AppHandle) {
     let current = app.package_info().version.to_string();
-    if PUBKEY.starts_with("PLACEHOLDER") {
-        return report(app, json!({"state": "off", "current": current, "message": "this build has no update key"}));
+    if let Some(why) = off() {
+        return report(app, json!({"state": "off", "current": current, "message": why}));
     }
     report(app, json!({"state": "current", "current": current}));
     let app = app.clone();
@@ -105,20 +117,27 @@ async fn once(app: &AppHandle, asked: bool) {
     app.restart(); // Windows does not get here: the setup has taken over
 }
 
-/// The core did not start, perhaps because this version is broken: a newer one
-/// may mend it. Installs one if there is (Windows: the setup takes over); returns
-/// when there is none or it could not be had.
-pub async fn rescue(app: &AppHandle) {
-    if PUBKEY.starts_with("PLACEHOLDER") {
-        return;
+/// A version newer than this one, if the update server has it. A short check:
+/// nothing shows while it runs.
+pub async fn newer(app: &AppHandle) -> Option<Update> {
+    if off().is_some() {
+        return None;
     }
-    // Nothing shows meanwhile: a dead network must not keep the user waiting long.
-    let Ok(updater) = app.updater_builder().timeout(Duration::from_secs(20)).build() else { return };
-    let Ok(Some(mut update)) = updater.check().await else { return };
-    update.timeout = Some(Duration::from_secs(300));
-    let Ok(bytes) = update.download(|_, _| {}, || {}).await else { return };
-    if update.install(&bytes).is_ok() {
-        app.restart();
+    let updater = app.updater_builder().timeout(Duration::from_secs(15)).build().ok()?;
+    updater.check().await.ok().flatten()
+}
+
+/// Download and install `update`, which the user asked for (Windows: the setup
+/// takes over, other systems restart here). Returns only why it could not.
+pub async fn install_now(app: &AppHandle, mut update: Update) -> String {
+    update.timeout = Some(Duration::from_secs(15 * 60)); // a dead connection, not a slow one
+    let installed = match update.download(|_, _| {}, || {}).await {
+        Ok(bytes) => update.install(&bytes),
+        Err(e) => Err(e),
+    };
+    match installed {
+        Ok(()) => app.restart(),
+        Err(e) => e.to_string(),
     }
 }
 

@@ -22,7 +22,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::webview::Color;
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent, Wry};
 use tauri_plugin_autostart::ManagerExt;
-use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
 mod update;
 
@@ -76,10 +76,7 @@ fn main() {
                     std::thread::spawn(move || read_core(handle, stdout, errors, hidden));
                 }
                 Err(e) => {
-                    std::thread::spawn(move || {
-                        tauri::async_runtime::block_on(update::rescue(&handle));
-                        fail(&handle, &format!("Subtle's core could not be started: {e}"))
-                    });
+                    std::thread::spawn(move || did_not_start(&handle, &format!("Subtle's core could not be started: {e}")));
                 }
             }
             Ok(())
@@ -182,7 +179,9 @@ fn read_core(app: AppHandle, stdout: ChildStdout, errors: JoinHandle<()>, hidden
             Some("show") => show(&app), // another launch (run.cmd) asked for the window
             Some("check_updates") => shell.check_now.notify_one(),
             Some("error") => {
-                return fail(&app, &format!("Subtle could not start: {}", message["message"].as_str().unwrap_or("")));
+                let why = format!("Subtle could not start: {}", message["message"].as_str().unwrap_or(""));
+                // In use (another Subtle, files held open): the user can act; an update would not help.
+                return if message["kind"] == "in_use" { fail(&app, &why) } else { did_not_start(&app, &why) };
             }
             _ => {}
         }
@@ -198,9 +197,30 @@ fn read_core(app: AppHandle, stdout: ChildStdout, errors: JoinHandle<()>, hidden
     while !errors.is_finished() && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(50));
     }
-    tauri::async_runtime::block_on(update::rescue(&app));
     let errors = shell.errors.lock().unwrap().iter().cloned().collect::<Vec<_>>().join("\n");
-    fail(&app, &format!("Subtle's core did not start.\n\n{errors}"));
+    did_not_start(&app, &format!("Subtle's core did not start.\n\n{errors}"));
+}
+
+/// The core did not start: say why, and when there is a newer version (this one
+/// may be broken, that one may mend it), offer to install it. Then end.
+fn did_not_start(app: &AppHandle, why: &str) {
+    app.state::<Shell>().quitting.store(true, Ordering::SeqCst);
+    let Some(update) = tauri::async_runtime::block_on(update::newer(app)) else {
+        return fail(app, why);
+    };
+    let offer = format!("{why}\n\nSubtle {} is out and may fix this. Install it now?", update.version);
+    let install = app
+        .dialog()
+        .message(offer)
+        .title("Subtle")
+        .kind(MessageDialogKind::Error)
+        .buttons(MessageDialogButtons::OkCancelCustom("Install".into(), "Quit".into()))
+        .blocking_show();
+    if !install {
+        return end(app);
+    }
+    let error = tauri::async_runtime::block_on(update::install_now(app, update));
+    fail(app, &format!("{why}\n\nThe update could not be installed: {error}"));
 }
 
 fn on_ready(app: &AppHandle, message: &Value, hidden: bool) {
@@ -288,9 +308,12 @@ fn on_status(app: &AppHandle, status: &Value) {
     let shell = app.state::<Shell>();
     let recording = status["recording"].as_bool().unwrap_or(false);
     shell.recording.store(recording, Ordering::SeqCst);
-    if let Some(item) = shell.meeting.lock().unwrap().as_ref() {
+    // Not under the lock: set_text waits for the main thread, which may be waiting
+    // for this lock (sync_tray).
+    let item = shell.meeting.lock().unwrap().clone();
+    if let Some(item) = item {
         let _ = item.set_text(meeting_label(recording));
-    };
+    }
 }
 
 fn on_settings(app: &AppHandle, settings: &Value) {
@@ -375,9 +398,14 @@ fn stop_core(app: &AppHandle) {
 /// Say what went wrong, then end (from a thread other than the main one: the
 /// dialog blocks until it is closed).
 fn fail(app: &AppHandle, message: &str) {
+    app.state::<Shell>().quitting.store(true, Ordering::SeqCst);
+    app.dialog().message(message).title("Subtle").kind(MessageDialogKind::Error).blocking_show();
+    end(app);
+}
+
+fn end(app: &AppHandle) {
     let shell = app.state::<Shell>();
     shell.quitting.store(true, Ordering::SeqCst);
-    app.dialog().message(message).title("Subtle").kind(MessageDialogKind::Error).blocking_show();
     let child = shell.child.lock().unwrap().take();
     if let Some(mut child) = child {
         let _ = child.kill();

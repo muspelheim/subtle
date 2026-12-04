@@ -95,7 +95,7 @@ def test_one_subtle_at_a_time(tmp_path):
     assert json.loads(first.stdout.readline())["type"] == "ready"
     second = core(tmp_path / "other", port)
     message = json.loads(second.stdout.readline())
-    assert message["type"] == "error" and "Another Subtle is running" in message["message"]
+    assert message["type"] == "error" and message["kind"] == "in_use" and "Another Subtle is running" in message["message"]
     assert second.wait(timeout=20) == 1
     assert json.loads(first.stdout.readline()) == {"type": "show"}  # the second asked it to show its window
     first.stdin.close()

@@ -62,7 +62,7 @@ def _cannot_start(args, message: str) -> int:
     if args.core:
         import json
 
-        print(json.dumps({"type": "error", "message": message}), flush=True)
+        print(json.dumps({"type": "error", "kind": "in_use", "message": message}), flush=True)
     elif sys.executable.lower().endswith("pythonw.exe"):
         from .system import alert
 
@@ -94,7 +94,7 @@ def run_core(args) -> int:
     and the dialogs and starts with the computer. Its stdout carries JSON lines to
     the shell: {"type": "ready", "url", "settings", "status"} once it serves, then
     every "status" and "settings" event ({"type": "error", "message"} if it cannot
-    start), {"type": "idle", "idle", "id"} when asked, {"type": "check_updates"} when the
+    start; "kind": "in_use" when something else holds what it needs), {"type": "idle", "idle", "id"} when asked, {"type": "check_updates"} when the
     user asks for that, {"type": "show"} when another launch wants the window. Its stdin,
     JSON lines from the shell: {"call": "toggle_meeting"}, {"call": "idle", "id"} (may an
     update install now?), {"call": "update", "state"} (the
@@ -131,7 +131,8 @@ def run_core(args) -> int:
 
         # One Subtle per user: a second (run.cmd) asks this one to show its window.
         if not claim_instance(lambda: send({"type": "show"})):
-            send({"type": "error", "message": "Another Subtle is running: quit it (its tray icon, Quit) and start again"})
+            send({"type": "error", "kind": "in_use", "message": "Another Subtle is running, or still saving "
+                  "its last meeting: quit it (its tray icon, Quit) or wait a moment, and start again"})
             return 1
         controller = Controller(args.backend)
         controller.set_autostart = lambda enabled: None  # the shell's: it starts with the computer

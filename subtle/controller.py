@@ -348,6 +348,8 @@ class Controller:
 
     def api_start(self) -> dict:
         with self.lock:
+            if self.closing:  # quitting: shutdown() checked for a starting meeting already
+                raise RuntimeError("Subtle is quitting")
             if self.session or self.starting:
                 return self.status()
             if self.stopping:

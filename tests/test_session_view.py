@@ -151,3 +151,15 @@ def test_an_update_waits_for_downloads():
     assert c.busy() is False
     c.downloads["parakeet-ultra"] = 0.4
     assert c.busy() is True
+
+
+def test_no_meeting_starts_once_quitting_began(monkeypatch):
+    """Quit from the shell while a Start is on its way (its thread not yet in api_start)."""
+    from subtle import llm
+
+    c = Controller()
+    monkeypatch.setattr(llm, "stop", lambda: None)
+    c.shutdown()
+    with pytest.raises(RuntimeError, match="quitting"):
+        c.api_start()
+    assert c.session is None
