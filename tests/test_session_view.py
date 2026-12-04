@@ -102,3 +102,19 @@ def test_dictations_come_with_the_state_and_clear(data):
     assert d["typed"] == "So I went." and d["summary"] == "recognize 0.03 s · polish 0.40 s"
     assert c.call("clear_dictations", {}) == [] and c.api_dictations() == []
     assert not (data / "dictations").exists()
+
+
+def test_the_shells_updater_shows_in_settings_and_check_now_reaches_it():
+    c = Controller()
+    events = []
+    c.listeners.append(events.append)
+    assert c.api_state()["update"] is None  # run.cmd or a browser: no shell, no updates
+    with pytest.raises(RuntimeError, match="installed app"):
+        c.api_check_updates()
+    asked = []
+    c.check_updates = lambda: asked.append(True)
+    c.call("check_updates", {})
+    c.set_update({"state": "downloading", "current": "0.1.0", "version": "0.2.0", "progress": 40})
+    assert asked and events[-1] == {"type": "update", "state": "downloading", "current": "0.1.0",
+                                    "version": "0.2.0", "progress": 40}
+    assert c.api_state()["update"]["version"] == "0.2.0"

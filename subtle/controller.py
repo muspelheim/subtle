@@ -16,7 +16,7 @@ from difflib import SequenceMatcher
 from functools import partial
 from pathlib import Path
 
-from . import asr, dictation, languages, llm, mcp, models as catalog, notes, rules, store, translate
+from . import asr, dictation, languages, llm, mcp, models as catalog, notes, rules, store, system, translate
 from .pipeline import LiveSession
 from .record import Recorder, markdown
 from .settings import Settings
@@ -55,6 +55,9 @@ class Controller:
         self.pick_file = None              # set by window.py: native file dialog
         self.dictation = None              # set by hotkeys.py
         self.show_window = lambda: None    # set by window.py
+        self.set_autostart = system.set_autostart  # the shell starts itself with the computer instead
+        self.check_updates = None          # set in the installed app: asks its shell to check now
+        self.update: dict | None = None    # the shell's updater, as it last said (None: no shell)
         self.file_job: threading.Thread | None = None
         self.notes_queue: list[str] = []   # sessions waiting for notes, the first being written
         self.notes_job: threading.Thread | None = None
@@ -79,6 +82,10 @@ class Controller:
         store.import_folders(self.sessions_dir())  # folders recorded before the store; quick when none
         self.refresh_devices()
         threading.Thread(target=self._fetch, daemon=True).start()
+
+    def busy(self) -> bool:
+        """Something runs that an update must not cut short."""
+        return self._busy()
 
     def _busy(self) -> bool:
         """Something is using the models right now."""
@@ -485,6 +492,7 @@ class Controller:
             "partials": partials,
             "sessions": self.session_list(),
             "dictations": self.api_dictations(),
+            "update": self.update,
             "platform": sys.platform,
             "claude": mcp.setup(),  # Settings › Claude
         }
@@ -498,8 +506,7 @@ class Controller:
         if "on_top" in changed and self.window:
             self.window.on_top = bool(changed["on_top"])
         if "autostart" in changed:
-            from .system import set_autostart
-            set_autostart(bool(changed["autostart"]))
+            self.set_autostart(bool(changed["autostart"]))
         self.emit("settings", **self.settings.snapshot())
         return self.settings.snapshot()
 
@@ -583,6 +590,17 @@ class Controller:
     def session_list(self) -> list[dict]:
         return [{"name": s["id"], "path": s["folder"], "minutes": s["minutes"], "preview": s["preview"],
                  "kind": s["kind"], "title": s["title"], "hidden": s["hidden"]} for s in store.list_sessions(200)]
+
+    def set_update(self, state: dict) -> None:
+        with self.lock:
+            self.update = state
+        self.emit("update", **state)
+
+    def api_check_updates(self) -> dict:
+        if self.check_updates is None:
+            raise RuntimeError("Updates come with the installed app")
+        self.check_updates()
+        return {}
 
     def api_dictations(self) -> list[dict]:
         return [{**d, "summary": dictation.summary(d["timings"])} for d in store.list_dictations()]

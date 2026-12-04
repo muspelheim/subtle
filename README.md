@@ -117,7 +117,7 @@ Python, не нужно: модели и llama.cpp скачиваются сам
 2. **Встреча:** выберите язык речи (если встреча на одном языке, так точнее,
    чем Auto) и язык перевода, нажмите **Start** или горячую клавишу.
 
-Где что лежит, всё в `%LOCALAPPDATA%\subtle`:
+Где что лежит, всё в `%LOCALAPPDATA%\io.github.muspelheim.subtle` (до 3 декабря 2026 — `%LOCALAPPDATA%\subtle`, переезжает сама при первом запуске):
 - `models\` — модели, `llama.cpp\` — сервер языковой модели;
 - `settings.json` — настройки (только то, что вы меняли);
 - `subtle.db` — все встречи и файлы: фразы, спикеры, переводы, поиск. Пишется
@@ -234,8 +234,12 @@ Ultra, правка фразы из 30 слов — Gemma 4 E4B). «Было →
 
 ## Удаление
 
+Установленное приложение — через «Установленные приложения» Windows; галочка
+«удалить данные» стирает и модели с записями. Вручную (и для `run.cmd`):
+
 ```
-rmdir /s /q "%LOCALAPPDATA%\subtle"    # venv, модели, настройки, записи
+rmdir /s /q "%LOCALAPPDATA%\io.github.muspelheim.subtle"   # модели, настройки, записи
+rmdir /s /q "%LOCALAPPDATA%\subtle"                       # venv для run.cmd
 ```
 Если включали автозапуск, сначала выключите его в настройках.
 
@@ -244,3 +248,60 @@ rmdir /s /q "%LOCALAPPDATA%\subtle"    # venv, модели, настройки,
 ```
 pytest tests
 ```
+
+### Инсталляторы
+
+Приложение — оболочка на Tauri (`app/`: окно, трей, один экземпляр,
+автозапуск, инсталлятор) вокруг ядра на Python (`subtle-core --core`,
+собранного PyInstaller). Оболочка запускает ядро и показывает страницу,
+которую оно отдаёт на 127.0.0.1; ядро пишет ей в stdout строки JSON
+(`ready`, `status`, `settings`), она ему в stdin (`toggle_meeting`, `quit`).
+
+1. **Ядро** собирается на своей ОС: `python packaging/build_core.py` (Python
+   3.12) → `build/core/subtle-core/`. Для Windows — Python на Windows.
+2. **Оболочка и инсталлятор** — в Docker, на машину ничего не ставится:
+
+   ```
+   docker build -f packaging/build.Dockerfile -t subtle-build packaging
+   packaging/build-windows.sh     # → build/installers/Subtle_<версия>_x64-setup.exe
+   ```
+
+   Windows: `Subtle_<версия>_x64-setup.exe` ставится для текущего
+   пользователя в `%LOCALAPPDATA%\Subtle`; данные — в
+   `%LOCALAPPDATA%\io.github.muspelheim.subtle` (при первом запуске туда
+   переезжает прежняя `%LOCALAPPDATA%\subtle`, кроме venv для `run.cmd`).
+   Пока не подписан: SmartScreen просит «Подробнее → Выполнить в любом
+   случае».
+
+### Обновления
+
+Установленное приложение проверяет `https://updates.subtle.appkin.dev/latest.json`
+через 20 с после запуска, потом раз в час и по кнопке Settings → Updates →
+Check now. Новую версию скачивает сразу, а ставит, когда ничего не идёт:
+ни встречи, ни диктовки, ни файла, ни заметок (Windows: установщик в тихом
+режиме, приложение перезапускается само). Файл принимается только с подписью
+ключом из `app/updater.pub`, в которой записана именно эта версия
+(`requireSignedVersion`), так что старую подписанную сборку под новым номером
+не подсунуть. Бакет и адрес описаны в репозитории `infra` (`subtle/`).
+
+Ключ подписи — у владельца: `~/.config/subtle/updater.key` с паролем, нигде больше.
+Сделать один раз:
+
+```
+mkdir -p ~/.config/subtle && docker run --rm -it --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v ~/.config/subtle:/keys subtle-build cargo tauri signer generate -w /keys/updater.key
+```
+
+Открытая часть (`updater.key.pub`, одна строка) — в `app/updater.pub` и в
+`subtle/updater.pub` репозитория `infra`. Пока там заглушка, сборка себя не
+обновляет и пишет об этом в Settings.
+
+Выпуск версии: поднять `version` в `app/tauri.conf.json` и `app/Cargo.toml`,
+закоммитить, затем
+
+```
+packaging/release.sh 0.2.0
+```
+
+Скрипт собирает ядро на Windows и инсталлятор в Docker, подписывает его (пароль
+спросит) и выкладывает через `infra/subtle/publish.sh`.

@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Builds, signs and publishes one version of Subtle for Windows, from WSL on the owner's
+# machine (no CI). Mac and Linux files join the same folder when they are built
+# (README, «Обновления»), and publish.sh takes whatever is there.
+#
+#   packaging/release.sh VERSION [--no-publish]
+#
+# 1. VERSION must be app/tauri.conf.json's and app/Cargo.toml's version.
+# 2. The core is built on Windows (packaging/build_core.py, with the py launcher's 3.12)
+#    in a copy of the source under %TEMP%, and copied to build/core/subtle-core.
+# 3. The installer is cross-compiled in Docker (packaging/build-windows.sh).
+# 4. It is signed for VERSION with the updater's private key, ~/.config/subtle/updater.key
+#    (SUBTLE_UPDATER_KEY), whose password is asked here and never stored; the signature
+#    must be by app/updater.pub's key.
+# 5. infra's subtle/publish.sh (SUBTLE_INFRA, default ~/lab/infra) puts build/release/VERSION
+#    on updates.subtle.appkin.dev, unless --no-publish.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+ROOT="$PWD"
+KEY="${SUBTLE_UPDATER_KEY:-$HOME/.config/subtle/updater.key}"
+INFRA="${SUBTLE_INFRA:-$HOME/lab/infra}"
+
+fail() {
+  echo "release.sh: $*" >&2
+  exit 1
+}
+
+version="${1:-}"
+publish=1
+[[ "${2:-}" == "--no-publish" ]] && publish=0
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "usage: release.sh VERSION [--no-publish]"
+conf="$(python3 -c 'import json; print(json.load(open("app/tauri.conf.json"))["version"])')"
+crate="$(sed -n 's/^version = "\(.*\)"$/\1/p' app/Cargo.toml | head -n 1)"
+[[ "$conf" == "$version" && "$crate" == "$version" ]] ||
+  fail "app/tauri.conf.json says $conf and app/Cargo.toml $crate: set both to $version"
+grep -q '^PLACEHOLDER' app/updater.pub && fail "app/updater.pub holds the placeholder: a release must update itself"
+[[ -r "$KEY" ]] || fail "no updater key at $KEY"
+[[ -z "$(git status --porcelain)" ]] || fail "commit first: a release is built from a commit"
+
+# 2. The core, on Windows.
+temp="$(wslpath "$(cmd.exe /c 'echo %TEMP%' 2>/dev/null | tr -d '\r')")/subtle-release"
+rm -rf "$temp" && mkdir -p "$temp"
+git archive HEAD subtle packaging requirements.txt | tar -x -C "$temp"
+(cd "$temp" && py.exe -3.12 packaging/build_core.py)
+rm -rf build/core && mkdir -p build/core
+cp -r "$temp/build/core/subtle-core" build/core/
+
+# 3. The installer.
+rm -f build/installers/*-setup.exe
+packaging/build-windows.sh
+setup="build/installers/Subtle_${version}_x64-setup.exe"
+[[ -f "$setup" ]] || fail "$setup was not built"
+
+# 4. The signature, bound to the version (the app requires it: requireSignedVersion).
+out="build/release/$version"
+rm -rf "$out" && mkdir -p "$out"
+cp "$setup" "$out/"
+read -r -s -p "Password of $KEY: " password
+echo
+# The password goes in on stdin: not on a command line, nor in the container's settings.
+printf '%s\n' "$password" | docker run --rm -i -v "$ROOT/$out":/out -v "$KEY":/key/updater.key:ro \
+  subtle-build sh -c 'IFS= read -r TAURI_SIGNING_PRIVATE_KEY_PASSWORD && export TAURI_SIGNING_PRIVATE_KEY_PASSWORD &&
+    cargo tauri signer sign --private-key-path /key/updater.key --app-version "$1" "/out/$2" >/dev/null &&
+    chown "$3" /out/*' sh "$version" "$(basename "$setup")" "$(id -u):$(id -g)"
+unset password
+python3 -I "$INFRA/subtle/verify_minisign.py" app/updater.pub "$out/$(basename "$setup")" "$out/$(basename "$setup").sig" ||
+  fail "the signature is not by app/updater.pub's key"
+
+# 5. Out.
+if [[ $publish -eq 1 ]]; then
+  "$INFRA/subtle/publish.sh" "$version" "$out"
+else
+  echo "built and signed in $out; publish with $INFRA/subtle/publish.sh $version $out"
+fi

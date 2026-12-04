@@ -1,0 +1,7 @@
+{
+  "identifier": "core-ui",
+  "description": "The page the core serves on 127.0.0.1 (a random port) may open the file picker, nothing else.",
+  "windows": ["main"],
+  "remote": { "urls": ["http://127.0.0.1:*/*"] },
+  "permissions": ["dialog:allow-open"]
+}

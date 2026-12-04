@@ -372,10 +372,13 @@ def main() -> int:
 # ---- adding this server to Claude ---------------------------------------------------
 
 def server_command() -> dict:
-    """How Claude starts this server from this install: the venv's console python (the app
-    runs under pythonw.exe, which has no stdio) with the project folder on PYTHONPATH."""
+    """How Claude starts this server from this install: the installed core with `mcp`;
+    from source, the venv's console python (the app runs under pythonw.exe, which has
+    no stdio) with the project folder on PYTHONPATH."""
     from .system import launcher
 
+    if getattr(sys, "frozen", False):  # the installed app (PyInstaller)
+        return {"command": sys.executable, "args": ["mcp"]}
     python = Path(sys.executable)
     if sys.platform == "win32":
         python = python.with_name("python.exe")
@@ -434,13 +437,15 @@ def add_to_desktop() -> dict:
 def setup() -> dict:
     """What Settings › Claude shows: the Desktop config's path and `claude mcp add` lines."""
     s = server_command()
-    python, project = s["command"], s["env"]["PYTHONPATH"]
-    args = " ".join(s["args"])
-    code = [["", f'claude mcp add subtle --scope user --env "PYTHONPATH={project}" -- "{python}" {args}']]
-    if sys.platform == "win32" and python[1:3] == ":\\":  # Claude Code inside WSL runs the same Windows python
-        linux = f"/mnt/{python[0].lower()}/{python[3:].replace(chr(92), '/')}"
-        code.append([" in WSL", f"claude mcp add subtle --scope user --env {shlex.quote('PYTHONPATH=' + project)} "
-                                f"--env WSLENV=PYTHONPATH -- {shlex.quote(linux)} {args}"])
+    program, args, env = s["command"], " ".join(s["args"]), s.get("env", {})
+    flags = "".join(f' --env "{k}={v}"' for k, v in env.items())
+    code = [["", f'claude mcp add subtle --scope user{flags} -- "{program}" {args}']]
+    if sys.platform == "win32" and program[1:3] == ":\\":  # Claude Code inside WSL runs the same Windows program
+        linux = f"/mnt/{program[0].lower()}/{program[3:].replace(chr(92), '/')}"
+        flags = "".join(f" --env {shlex.quote(f'{k}={v}')}" for k, v in env.items())
+        if env:
+            flags += f" --env WSLENV={':'.join(env)}"
+        code.append([" in WSL", f"claude mcp add subtle --scope user{flags} -- {shlex.quote(linux)} {args}"])
     try:
         desktop = str(desktop_config())
     except RuntimeError:

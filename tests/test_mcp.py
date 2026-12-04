@@ -22,9 +22,9 @@ NOTES = {"version": 1, "lang": "ru", "summary": "Бюджет утвердили
 
 @pytest.fixture(autouse=True)
 def home(tmp_path, monkeypatch):
-    """The server's HOME: on Linux its data dir is HOME/.cache/subtle, seeded from here.
+    """The server's HOME: on Linux its data dir is HOME/.local/share/<app id>, seeded from here.
     APPDATA and LOCALAPPDATA too point into it, so nothing here can reach a real Claude config."""
-    data = tmp_path / ".cache" / "subtle"
+    data = tmp_path / ".local" / "share" / "io.github.muspelheim.subtle"
     monkeypatch.setattr(models, "data_dir", lambda: data)
     monkeypatch.setenv("APPDATA", str(tmp_path / "AppData" / "Roaming"))
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "AppData" / "Local"))
@@ -53,7 +53,7 @@ def seed(access=True):
 def run(home, *messages):
     """Messages (dicts, or raw lines) through a fresh `python -m subtle.mcp`; its replies."""
     lines = [m if isinstance(m, str) else json.dumps(m, ensure_ascii=False) for m in messages]
-    env = {**os.environ, "HOME": str(home), "PYTHONPATH": str(ROOT)}
+    env = {**{k: v for k, v in os.environ.items() if k != "XDG_DATA_HOME"}, "HOME": str(home), "PYTHONPATH": str(ROOT)}
     p = subprocess.run([sys.executable, "-P", "-m", "subtle.mcp"], input="\n".join(lines) + "\n",
                        capture_output=True, encoding="utf-8", env=env, timeout=30)
     assert p.returncode == 0, p.stderr
@@ -244,14 +244,14 @@ def test_bad_input(home):
 def test_no_database_yet(home):
     Settings().update({"claude_access": True})
     assert call(home, "list_meetings") == ("Subtle has not recorded any meetings yet.", True)
-    assert not (home / ".cache" / "subtle" / "subtle.db").exists()  # read-only: it creates nothing
+    assert not (home / ".local" / "share" / "io.github.muspelheim.subtle" / "subtle.db").exists()  # read-only: it creates nothing
 
 
 def test_reads_the_database_while_subtle_is_closed_without_changing_it(home):
     seed()
     store._conn.close()  # the app quits: its last connection folds the WAL into the file
     store._conn = None
-    db = home / ".cache" / "subtle" / "subtle.db"
+    db = home / ".local" / "share" / "io.github.muspelheim.subtle" / "subtle.db"
     before = db.read_bytes()
     assert "Привет" in text(home, "get_transcript", meeting="2026-12-01_10-00-00")
     assert db.read_bytes() == before
@@ -350,3 +350,14 @@ def test_claude_code_commands(monkeypatch):
         "claude", "mcp", "add", "subtle", "--scope", "user", "--env", f"PYTHONPATH={project}",
         "--env", "WSLENV=PYTHONPATH", "--", "/mnt/c/Users/me/AppData/Local/subtle/venv/Scripts/python.exe",
         "-P", "-m", "subtle.mcp"]
+
+
+def test_the_installed_app_runs_its_own_core(monkeypatch):
+    core = r"C:\Users\me\AppData\Local\Subtle\core\subtle-core.exe"
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", core)
+    monkeypatch.setattr(sys, "platform", "win32")
+    assert mcp.server_command() == {"command": core, "args": ["mcp"]}
+    windows, wsl = mcp.setup()["code"]
+    assert windows[1] == f'claude mcp add subtle --scope user -- "{core}" mcp'
+    assert shlex.split(wsl[1])[-2:] == ["/mnt/c/Users/me/AppData/Local/Subtle/core/subtle-core.exe", "mcp"]

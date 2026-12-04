@@ -350,6 +350,10 @@ const RENDER = {
         ${row("Start with Windows", "Launch when you sign in.", toggle("autostart"))}
         ${row("Keep window on top", "Stay above the call window.", toggle("on_top"))}
       </div>
+      ${S.update ? `<h2>Updates</h2><div class="group">
+        ${row(`Version ${esc(S.update.current || "")}`, esc(updateText(S.update)),
+          `<button class="btn small" data-action="check-updates" ${["checking", "downloading", "installing"].includes(S.update.state) ? "disabled" : ""}>Check now</button>`)}
+      </div>` : ""}
       <h2>History</h2><div class="group">
         ${row("Keep recordings", "Older recordings (meetings and files) beyond this are deleted after each new one.", select("keep_sessions", [[0, "All"], [5, "Last 5"], [10, "Last 10"], [20, "Last 20"], [50, "Last 50"]]))}
         ${row("Keep dictations", "What you dictate, word for word and as typed, with its audio and timings, stays on this computer. Claude never sees it.", toggle("keep_dictations"))}
@@ -361,6 +365,19 @@ const RENDER = {
       </div>`;
   },
 };
+
+// The installed app's updater (app/src/update.rs), as its shell reports it.
+function updateText(u) {
+  return {
+    off: `Updates are off: ${u.message}`,
+    checking: "Checking for a new version…",
+    current: "Up to date",
+    downloading: `Downloading ${u.version}… ${u.progress || 0}%`,
+    ready: `${u.version} is downloaded: it installs when no meeting, dictation or file is running`,
+    installing: `Installing ${u.version}…`,
+    error: `Could not update: ${u.message}`,
+  }[u.state] || "";
+}
 
 /* ---------------- hotkeys ---------------- */
 
@@ -454,6 +471,7 @@ const ON = {
     mark("feed", "files", "session");
   },
   error(e) { S.error = e.message; toast(e.message, true); mark("status"); },
+  update(e) { S.update = e; mark("settings"); },
   dictation(e) {
     S.dictationState = e.state;
     if (e.state !== "working") S.dictationStep = null; else if (e.step) S.dictationStep = e.step;
@@ -485,7 +503,7 @@ async function load() {
   const st = await api("state");
   Object.assign(S, {
     settings: st.settings, status: st.status, devices: st.devices, models: st.models, languages: st.languages,
-    lines: st.lines, partials: st.partials, sessions: st.sessions, dictation: st.dictations, translatorModel: st.translator_model, platform: st.platform, claude: st.claude,
+    lines: st.lines, partials: st.partials, sessions: st.sessions, dictation: st.dictations, update: st.update, translatorModel: st.translator_model, platform: st.platform, claude: st.claude,
   });
   mark("nav", "status", "toolbar", "feed", "models", "history", "dictation", "fileOptions", "files", "settings");
 }
@@ -529,8 +547,12 @@ $("#dictation-style").addEventListener("change", (e) => set("dictation_style", e
 
 $("#file-language").addEventListener("change", (e) => set("speech_language", nullable(e.target.value)));
 $("#file-target").addEventListener("change", (e) => set("target_language", nullable(e.target.value)));
+// In the installed app the shell's file picker; with run.cmd pywebview's, through the core.
+const FILE_TYPES = ["mp4", "m4a", "mp3", "wav", "webm", "mkv", "mov", "ogg", "opus", "flac", "aac"];
 $("#pick-file").addEventListener("click", attempt(async () => {
-  const path = await api("pick_file");
+  const dialog = window.__TAURI__?.dialog;
+  const path = dialog ? await dialog.open({ filters: [{ name: "Audio and video", extensions: FILE_TYPES }] })
+    : await api("pick_file");
   if (path) await api("transcribe_file", { path });
 }));
 
@@ -571,6 +593,7 @@ $("#settings-page").addEventListener("click", attempt(async (e) => {
   if (hk) recordHotkey(hk);
   if (go) { S.view = go.dataset.goto; mark("nav"); }
   if (act?.dataset.action === "retry-translator") await api("retry_translator");
+  if (act?.dataset.action === "check-updates") await api("check_updates");
 }));
 $("#settings-page").addEventListener("change", (e) => {
   const key = e.target.dataset.set;

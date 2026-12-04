@@ -1,0 +1,46 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Subtle",
+  "version": "0.1.0",
+  "identifier": "io.github.muspelheim.subtle",
+  "build": {
+    "frontendDist": "ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; object-src 'none'; base-uri 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "publisher": "Appkin",
+    "copyright": "Copyright © 2026 Yauheni Padniuk (Appkin). All rights reserved.",
+    "category": "Productivity",
+    "shortDescription": "Live captions, translation, dictation and meeting notes, on your computer",
+    "longDescription": "Subtle transcribes and translates meetings as they happen, types what you dictate into any app, and writes notes after each call. Speech recognition and the language model run on this computer: nothing is sent anywhere.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "resources": {
+      "../build/core/subtle-core/": "core/"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": [
+        "https://updates.subtle.appkin.dev/latest.json"
+      ],
+      "requireSignedVersion": true,
+      "windows": {
+        "installMode": "passive"
+      }
+    }
+  }
+}

@@ -99,11 +99,51 @@ DEFAULT_FINAL = "parakeet-ultra"
 LLM = "gemma-4-E4B-it"
 
 
+APP_ID = "io.github.muspelheim.subtle"  # the app's identifier (app/tauri.conf.json)
+
+
 def data_dir() -> Path:
-    """Models, settings and saved sessions: %LOCALAPPDATA%\\subtle on Windows."""
+    """Models, settings and saved sessions, in a folder named by the app's identifier
+    (the installer puts the app itself in %LOCALAPPDATA%\\Subtle, and its uninstaller
+    offers to delete this one): %LOCALAPPDATA%\\<id> on Windows,
+    ~/Library/Application Support/<id> on macOS, $XDG_DATA_HOME/<id> on Linux."""
     if sys.platform == "win32":
-        return Path(os.environ["LOCALAPPDATA"]) / "subtle"
-    return Path.home() / ".cache" / "subtle"
+        return Path(os.environ["LOCALAPPDATA"]) / APP_ID
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / APP_ID
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / APP_ID
+
+
+# What Subtle kept in its first folder (%LOCALAPPDATA%\\subtle, ~/.cache/subtle). Named
+# one by one: that folder is now also where Windows installs the app, and run.cmd's
+# venv stays there.
+EARLIER = ("models", "llama.cpp", "sessions", "dictations", "settings.json", "subtle.db",
+           "subtle.db-wal", "subtle.db-shm", "subtle.log", "llama-server.log")
+
+
+def migrate_data() -> None:
+    """Move an earlier Subtle's data into data_dir(), once (a rename: instant on one
+    disk). If something is in use (that Subtle still runs), nothing moves."""
+    if sys.platform == "win32":
+        old = Path(os.environ["LOCALAPPDATA"]) / "subtle"
+    else:
+        old = Path.home() / ".cache" / "subtle"
+    new = data_dir()
+    found = [old / name for name in EARLIER if (old / name).exists()] if old.is_dir() else []
+    if new.exists() or not found:
+        return
+    new.mkdir(parents=True)
+    moved = []
+    try:
+        for entry in found:
+            os.replace(entry, new / entry.name)
+            moved.append(entry)
+    except OSError as e:
+        for entry in reversed(moved):  # all or nothing: history must not end up in two places
+            os.replace(new / entry.name, entry)
+        new.rmdir()
+        raise RuntimeError(f"Subtle's data could not move from {old} to {new} ({e}): "
+                           "quit the Subtle that is running and start again") from e
 
 
 def path(spec: Spec) -> Path:

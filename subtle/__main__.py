@@ -1,4 +1,5 @@
 """python -m subtle              the app window (meetings, dictation, files)
+python -m subtle --core       the app without a window, driven by Subtle's shell (app/)
 python -m subtle --browser    the same UI in your browser: prints its address
 python -m subtle --classic    the old minimal window
 python -m subtle --file a.wav  run a WAV through the same pipeline, print to the console
@@ -25,6 +26,7 @@ def main() -> int:
     ap.add_argument("--final", default=None, help="final-pass model id (default: parakeet-ultra)")
     ap.add_argument("--vocab", default="", help="comma-separated terms for the final pass")
     ap.add_argument("--devices", action="store_true")
+    ap.add_argument("--core", action="store_true", help="no window: the shell (app/) shows the UI")
     ap.add_argument("--browser", action="store_true", help="serve the UI and print its address, no window")
     ap.add_argument("--port", type=int, default=0, help="with --browser: a fixed port")
     ap.add_argument("--hidden", action="store_true", help="start in the tray")
@@ -32,6 +34,12 @@ def main() -> int:
     ap.add_argument("--probe", type=float, metavar="SECONDS")
     args = ap.parse_args()
 
+    try:  # before anything writes to the data folder (the log does)
+        catalog.migrate_data()
+    except RuntimeError as e:
+        return _cannot_start(args, str(e))
+    if args.core:
+        return run_core(args)
     if sys.platform == "win32" and sys.stdout:  # pythonw has no stdout
         sys.stdout.reconfigure(encoding="utf-8")
     if sys.executable.lower().endswith("pythonw.exe"):  # no console, even if it got console handles
@@ -49,6 +57,21 @@ def main() -> int:
     return run_ui(args)
 
 
+def _cannot_start(args, message: str) -> int:
+    """Say why the app did not start, where its user will see it."""
+    if args.core:
+        import json
+
+        print(json.dumps({"type": "error", "message": message}), flush=True)
+    elif sys.executable.lower().endswith("pythonw.exe"):
+        from .system import alert
+
+        alert(message)
+    else:
+        print(message, file=sys.stderr)
+    return 1
+
+
 def _log_to_file() -> None:
     """pythonw has no console: send errors, with tracebacks, to subtle.log."""
     import faulthandler
@@ -64,6 +87,78 @@ def _log_to_file() -> None:
     sys.stdout = sys.stderr = log  # uncaught exceptions in the main thread land here too
     threading.excepthook = lambda a: traceback.print_exception(a.exc_type, a.exc_value, a.exc_traceback, file=log)
     faulthandler.enable(log, all_threads=True)  # a crash in native code: which Python code was running
+
+
+def run_core(args) -> int:
+    """The app without a window, for Subtle's shell, which shows the UI, the tray
+    and the dialogs and starts with the computer. Its stdout carries JSON lines to
+    the shell: {"type": "ready", "url", "settings", "status"} once it serves, then
+    every "status" and "settings" event ({"type": "error", "message"} if it cannot
+    start), {"type": "idle", "idle"} when asked, {"type": "check_updates"} when the
+    user asks for that. Its stdin, JSON lines from the shell: {"call": "toggle_meeting"},
+    {"call": "idle"} (may an update install now?), {"call": "update", "state"} (the
+    shell's updater, shown in Settings), {"call": "quit"}; stdin closing (the shell is
+    gone) quits too. Quitting saves a running meeting first. Everything else it prints
+    goes to subtle.log."""
+    import json
+    import os
+    import threading
+
+    shell = os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8", buffering=1)
+    sending = threading.Lock()
+
+    def send(message: dict) -> None:
+        with sending:
+            shell.write(json.dumps(message, ensure_ascii=False) + "\n")
+            shell.flush()
+
+    _log_to_file()
+    try:
+        from .controller import Controller
+        from .hotkeys import Hotkeys
+        from .overlay import Overlay
+        from .server import Server
+
+        controller = Controller(args.backend)
+        controller.set_autostart = lambda enabled: None  # the shell's: it starts with the computer
+        controller.check_updates = lambda: send({"type": "check_updates"})  # the shell updates the app
+        controller.listeners.append(lambda e: e["type"] in ("status", "settings") and send(e))
+        server = Server(controller, port=args.port)
+        server.start()
+        hotkeys = Hotkeys(controller)
+        hotkeys.start()
+        overlay = Overlay()  # dictation happens in other apps: the pill shows there
+        overlay.start()
+        hotkeys.dictation.on_level = overlay.level
+        controller.listeners.append(lambda e: overlay.on_event(e, bool(controller.settings["dictation_overlay"])))
+        controller.boot()
+    except Exception as e:
+        import traceback
+
+        traceback.print_exc()
+        send({"type": "error", "message": f"{type(e).__name__}: {e}"})
+        return 1
+    from .models import data_dir
+
+    send({"type": "ready", "url": server.url, "settings": controller.settings.snapshot(),
+          "status": controller.status(), "log": str(data_dir() / "subtle.log")})
+    try:
+        for line in sys.stdin:
+            message = json.loads(line) if line.strip() else {}
+            call = message.get("call")
+            if call == "quit":
+                break
+            if call == "toggle_meeting":
+                threading.Thread(target=controller.toggle_meeting, daemon=True).start()
+            elif call == "idle":
+                send({"type": "idle", "idle": not controller.busy()})
+            elif call == "update":
+                controller.set_update(message.get("state") or {})
+    finally:
+        overlay.stop()
+        hotkeys.stop()
+        controller.shutdown()
+    return 0
 
 
 def run_ui(args) -> int:
