@@ -13,7 +13,7 @@ def tray_image():
 
     img = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle((4, 4, 60, 60), radius=16, fill=(227, 71, 127, 255))
+    d.rounded_rectangle((4, 4, 60, 60), radius=16, fill=(211, 62, 33, 255))  # --accent
     for x, h in ((18, 14), (27, 26), (36, 34), (45, 20)):  # a little waveform
         d.rounded_rectangle((x, 32 - h // 2, x + 5, 32 + h // 2), radius=2, fill=(255, 255, 255, 255))
     return img
@@ -30,7 +30,7 @@ def run(controller, server, hidden: bool = False) -> None:
     with_tray = bool(settings["tray"])
     window = webview.create_window(
         "Subtle", server.url, width=1200, height=780, min_size=(720, 480),
-        background_color="#1b1a19", on_top=bool(settings["on_top"]),
+        background_color="#181a1e", on_top=bool(settings["on_top"]),
         hidden=with_tray and (hidden or bool(settings["start_hidden"])),  # never hidden without a tray
     )
     controller.window = window

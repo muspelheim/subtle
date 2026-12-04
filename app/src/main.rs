@@ -237,7 +237,7 @@ fn on_ready(app: &AppHandle, message: &Value, hidden: bool) {
         .title("Subtle")
         .inner_size(1200.0, 780.0)
         .min_inner_size(720.0, 480.0)
-        .background_color(Color(0x1b, 0x1a, 0x19, 0xff))
+        .background_color(Color(0x18, 0x1a, 0x1e, 0xff)) // --bg
         .always_on_top(setting(app, "on_top", false))
         .visible(visible)
         .build();

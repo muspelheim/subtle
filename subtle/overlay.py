@@ -20,14 +20,15 @@ from PIL import Image, ImageDraw, ImageFont
 
 from .dictation import seconds
 
-# Colours of the app (style.css).
-BG = (27, 26, 25, 238)
+# The app's tokens (style.css :root, DESIGN.md): --bg at 93%, --text, --dim,
+# --accent, --ok, --warn.
+BG = (24, 26, 30, 238)
 EDGE = (255, 255, 255, 30)
-TEXT = (237, 235, 232, 255)
-DIM = (160, 156, 150, 255)
-RED = (227, 71, 127, 255)
-GREEN = (82, 196, 129, 255)
-AMBER = (240, 170, 60, 255)
+TEXT = (232, 235, 239, 255)
+DIM = (154, 161, 169, 255)
+ACCENT = (211, 62, 33, 255)
+GREEN = (92, 198, 144, 255)
+AMBER = (240, 160, 64, 255)
 
 HEIGHT, PAD, GAP, FONT = 40, 16, 10, 14  # at 96 dpi
 BARS = 5
@@ -66,7 +67,7 @@ def render(kind: str, text: str, levels=(), phase: int = 0, scale: float = 1.0, 
         for i, v in enumerate(vals):
             half = round((2.5 + 9.0 * min(1.0, v)) * s)
             bx = x + i * step
-            d.rounded_rectangle((bx, cy - half, bx + bar, cy + half), radius=bar // 2, fill=RED)
+            d.rounded_rectangle((bx, cy - half, bx + bar, cy + half), radius=bar // 2, fill=ACCENT)
     elif kind == "working":  # three dots, one lit at a time
         r, step = round(2.6 * s), round(7.5 * s)
         for i in range(3):

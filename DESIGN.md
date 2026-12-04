@@ -2,22 +2,23 @@
 name: Subtle
 description: Local live captions, translation, dictation and meeting notes; a companion that listens alongside you.
 colors:
-  raspberry-signal: "#e3477f"
-  raspberry-signal-hover: "#f0618f"
-  raspberry-signal-soft: "rgba(227, 71, 127, .14)"
-  night-charcoal: "#1b1a19"
-  sidebar-umber: "#161514"
-  panel-charcoal: "#232220"
-  raised-charcoal: "#2b2927"
-  hairline: "#34312e"
-  hairline-strong: "#45413d"
-  paper: "#eeeae4"
-  ash: "#a59f96"
-  smoke: "#716b63"
+  vermilion-signal: "#d33e21"
+  vermilion-signal-hover: "#dc390f"
+  vermilion-signal-soft: "rgba(211, 62, 33, .16)"
+  on-signal: "#ffffff"
+  night-graphite: "#181a1e"
+  sidebar-graphite: "#131519"
+  panel-graphite: "#202226"
+  raised-graphite: "#272a2d"
+  hairline: "#2f3236"
+  hairline-strong: "#3f4246"
+  paper: "#e8ebef"
+  ash: "#9aa1a9"
+  smoke: "#848a90"
   ok-green: "#5cc690"
-  warn-coral: "#f07070"
+  attention-amber: "#f0a040"
   voice-blue: "#6aa8ff"
-  voice-amber: "#f3b45a"
+  voice-teal: "#3bcddc"
   voice-green: "#72d69e"
   voice-pink: "#f07ab3"
   me-violet: "#b48cff"
@@ -76,39 +77,39 @@ rounded:
   pill: "999px"
 components:
   button-record:
-    backgroundColor: "{colors.raspberry-signal}"
-    textColor: "#ffffff"
+    backgroundColor: "{colors.vermilion-signal}"
+    textColor: "{colors.on-signal}"
     typography: "{typography.body}"
     rounded: "{rounded.pill}"
     height: "36px"
     padding: "0 18px 0 14px"
   button-record-hover:
-    backgroundColor: "{colors.raspberry-signal-hover}"
+    backgroundColor: "{colors.vermilion-signal-hover}"
   button-record-on:
-    backgroundColor: "{colors.raised-charcoal}"
+    backgroundColor: "{colors.raised-graphite}"
     textColor: "{colors.paper}"
   button:
-    backgroundColor: "{colors.panel-charcoal}"
+    backgroundColor: "{colors.panel-graphite}"
     textColor: "{colors.paper}"
     rounded: "{rounded.md}"
     height: "32px"
     padding: "0 13px"
   button-primary:
-    backgroundColor: "{colors.raspberry-signal}"
-    textColor: "#ffffff"
+    backgroundColor: "{colors.vermilion-signal}"
+    textColor: "{colors.on-signal}"
     rounded: "{rounded.md}"
     height: "32px"
     padding: "0 13px"
   button-primary-hover:
-    backgroundColor: "{colors.raspberry-signal-hover}"
+    backgroundColor: "{colors.vermilion-signal-hover}"
   input:
-    backgroundColor: "{colors.panel-charcoal}"
+    backgroundColor: "{colors.panel-graphite}"
     textColor: "{colors.paper}"
     rounded: "{rounded.md}"
     height: "32px"
     padding: "0 28px 0 10px"
   search:
-    backgroundColor: "{colors.panel-charcoal}"
+    backgroundColor: "{colors.panel-graphite}"
     textColor: "{colors.paper}"
     rounded: "{rounded.lg}"
     height: "38px"
@@ -118,7 +119,7 @@ components:
     rounded: "{rounded.md}"
     padding: "8px 10px"
   nav-item-active:
-    backgroundColor: "{colors.raised-charcoal}"
+    backgroundColor: "{colors.raised-graphite}"
     textColor: "{colors.paper}"
   toggle:
     backgroundColor: "{colors.hairline-strong}"
@@ -126,21 +127,26 @@ components:
     width: "40px"
     height: "22px"
   toggle-on:
-    backgroundColor: "{colors.raspberry-signal}"
+    backgroundColor: "{colors.vermilion-signal}"
   settings-group:
-    backgroundColor: "{colors.panel-charcoal}"
+    backgroundColor: "{colors.panel-graphite}"
     rounded: "{rounded.lg}"
     padding: "13px 16px"
   card:
-    backgroundColor: "{colors.panel-charcoal}"
+    backgroundColor: "{colors.panel-graphite}"
     rounded: "{rounded.xl}"
     padding: "20px"
   tag:
     textColor: "{colors.ash}"
     rounded: "{rounded.pill}"
     padding: "1px 7px"
+  logo-mark:
+    backgroundColor: "{colors.vermilion-signal}"
+    textColor: "{colors.on-signal}"
+    rounded: "{rounded.sm}"
+    size: "22px"
   dictation-pill:
-    backgroundColor: "{colors.night-charcoal}"
+    backgroundColor: "{colors.night-graphite}"
     textColor: "{colors.paper}"
     rounded: "{rounded.pill}"
     height: "40px"
@@ -153,7 +159,9 @@ components:
 
 **Creative North Star: "The Second Ear"**
 
-Subtle listens alongside the user. It is soft, warm and always on in the background, and it speaks up only when it has something to say: a line someone just said, a translation, a note, a word pasted where the cursor was. The interface follows that role. Surfaces are a warm, low-lit charcoal. Chrome is small and quiet, at 11–14px in muted ash and smoke. The content is set large and calm: the translated line of a meeting is the biggest recurring text in the app. One colour, Raspberry Signal, means "listening, live, act here", and nothing decorative competes with it.
+Subtle listens alongside the user. It is quiet and always on in the background, and it speaks up only when it has something to say: a line someone just said, a translation, a note, a word pasted where the cursor was. The interface follows that role. Surfaces are a cool, low-lit graphite. Chrome is small and quiet, at 11–14px in ash and smoke. The content is set large and calm: the translated line of a meeting is the biggest recurring text in the app.
+
+One colour, Vermilion Signal, means "recording, live, act here". It is the red of a REC light, and it is the identity. The owner chose it (2026-12-04) to give Subtle a look of its own: the earlier pink accent on warm charcoal was too close to Handy's pink on warm dark. Amber means "needs your attention" (errors, deadlines). Everything else is neutral or belongs to a speaker.
 
 Controls are native and familiar, so Subtle should feel like part of the operating system rather than a branded skin:
 - the system font (Segoe UI Variable on Windows, `system-ui` elsewhere);
@@ -161,7 +169,7 @@ Controls are native and familiar, so Subtle should feel like part of the operati
 - 1px hairlines and modest radii.
 
 The brand lives in the details:
-- the raspberry signal;
+- the vermilion signal and the mark (four white bars on a vermilion rounded square), the same in the sidebar, the app icon and the tray;
 - the round status dots that pulse while something is live;
 - the four speaker hues;
 - the dictation pill that floats over other apps without taking focus.
@@ -176,19 +184,20 @@ Subtle never drifts into:
 - a busy pro-audio tool: dense meters, knobs, waveforms everywhere.
 
 **Key Characteristics:**
-- Warm charcoal surfaces in three tones, separated by 1px hairlines; flat at rest.
-- One accent, Raspberry Signal, for live state, the primary action, focus, selection and progress.
+- Cool graphite surfaces in three tones, separated by 1px hairlines; flat at rest.
+- One accent, Vermilion Signal, for recording and live state, the primary action, focus, selection and progress.
+- Amber for attention: errors and deadlines; never red.
 - System typography; the transcript at 19px is the visual centre, chrome at 11–14px.
-- Round dots as the status language, pulsing only while something is live.
-- Four speaker hues plus a violet for "Me", each tied to a voice.
+- Round dots as the status language, pulsing only while something is live or working.
+- Four speaker hues plus a violet for "Me", each tied to a voice and nothing else.
 - Native-feeling controls: sidebar navigation, plain buttons, selects and toggles.
 
 ## Colors
 
-A warm, near-neutral charcoal ground (hue around 70°, chroma under 0.01 in OKLCH), one raspberry signal, and a small set of categorical hues for voices and states.
+A cool graphite ground (OKLCH hue near 255°, chroma 0.012 or less), one vermilion signal, one amber for attention, and categorical hues for voices.
 
 ### Primary
-- **Raspberry Signal** (`raspberry-signal`).
+- **Vermilion Signal** (`vermilion-signal`).
   - It is the one signal colour. It fills:
     - the Record button while idle;
     - the pulsing recording dot in the sidebar;
@@ -196,60 +205,55 @@ A warm, near-neutral charcoal ground (hue around 70°, chroma under 0.01 in OKLC
     - the primary button;
     - toggles that are on;
     - the selected model's radio;
-    - progress bars.
+    - progress bars;
+    - the logo mark and the pill's microphone bars.
   - It also marks:
-    - focus borders on inputs;
-    - the active nav item's icon;
-    - the notes icon;
-    - the pill's microphone bars.
-- **Raspberry Signal Hover** (`raspberry-signal-hover`): the hover state of anything filled with Raspberry Signal.
-- **Raspberry Signal Soft** (`raspberry-signal-soft`, the signal at 14% alpha):
-  - search-match highlights;
-  - an active icon button's fill;
-  - the flash on a transcript line reached from notes.
+    - focus borders on inputs, and the text caret;
+    - the active nav item's icon.
+- **Vermilion Signal Hover** (`vermilion-signal-hover`): the hover state of anything filled with Vermilion Signal.
+- **Vermilion Signal Soft** (`vermilion-signal-soft`, the signal at 16% alpha): search-match highlights, an active icon button's fill, the flash on a transcript line reached from notes. Text selection uses the signal at 40%.
+- **On Signal** (`on-signal`): text and glyphs on a Vermilion fill. White measures 4.7:1 on Vermilion Signal and 4.5:1 on its hover.
 
 ### Secondary
 The voices: categorical hues that identify people in a transcript (the speaker's dot and name, and the 2px rule beside their lines at 45% mix).
 - **Voice Blue** (`voice-blue`): speaker 1.
-- **Voice Amber** (`voice-amber`): speaker 2. It is also the established "working" colour: busy status chips, notes being written, the dictation card while working, and due dates in notes.
+- **Voice Teal** (`voice-teal`): speaker 2.
 - **Voice Green** (`voice-green`): speaker 3.
 - **Voice Pink** (`voice-pink`): speaker 4.
 - **Me Violet** (`me-violet`): the user's own lines (the microphone track).
 
 ### Tertiary
 States.
-- **OK Green** (`ok-green`): the ready dot in status chips.
-- **Warn Coral** (`warn-coral`):
-  - errors and their dots;
-  - a failed toast's border;
+- **OK Green** (`ok-green`): the ready dot in status chips; the pill's done tick.
+- **Attention Amber** (`attention-amber`):
+  - errors: status bar text, a failed toast's border, notes errors, failed status dots, the pill's "!" disc;
+  - deadlines in notes;
   - the hover on destructive buttons and on term-remove crosses.
 
 ### Neutral
-- **Night Charcoal** (`night-charcoal`): the window background, the toolbar, and the dictation pill's body (at 93% opacity).
-- **Sidebar Umber** (`sidebar-umber`): the sidebar, a step darker than the page.
-- **Panel Charcoal** (`panel-charcoal`):
+- **Night Graphite** (`night-graphite`): the window background, the toolbar, and the dictation pill's body (at 93% opacity).
+- **Sidebar Graphite** (`sidebar-graphite`): the sidebar, a step darker than the page.
+- **Panel Graphite** (`panel-graphite`):
   - every container: setting groups, list items, cards, inputs and the search field;
   - hover backgrounds in navigation.
-- **Raised Charcoal** (`raised-charcoal`):
+- **Raised Graphite** (`raised-graphite`):
   - the active nav item and selected rows;
   - chips, `kbd` keys and `code`;
   - the floating "jump to latest" button and toasts.
 - **Hairline** (`hairline`): 1px borders on containers, rows, toolbar and status bar; empty progress tracks.
 - **Hairline Strong** (`hairline-strong`): borders on hover; tags, terms and timestamps; the toggle's off track.
-- **Paper** (`paper`): primary text. It measures 14.5:1 on Night Charcoal.
-- **Ash** (`ash`):
-  - secondary text: descriptions, original-language lines, inactive nav, the status bar;
-  - 6.6:1 on Night Charcoal.
-- **Smoke** (`smoke`):
-  - tertiary text: uppercase labels, timestamps, empty states, the live preview;
-  - 3.3:1 on Night Charcoal and 3.0:1 on Panel Charcoal, which is below WCAG AA for body text.
+- **Paper** (`paper`): primary text, 14.6:1 on Night Graphite; also the "working" dot.
+- **Ash** (`ash`): secondary text (descriptions, original-language lines, inactive nav, the status bar), 6.7:1 on Night Graphite.
+- **Smoke** (`smoke`): tertiary text (uppercase labels, timestamps, empty states, the live preview), 5.0:1 on Night Graphite and 4.6:1 on Panel Graphite. It is the dimmest text colour there is.
 
 ### Named Rules
-**The One Signal Rule.** Raspberry Signal means "live, act here, focused, selected or progressing". It never appears as decoration, as a large fill, or behind content. The logo gradient is the only place it mixes with other hues.
+**The One Signal Rule.** Vermilion Signal means "recording, live, act here, focused, selected or progressing". It never appears as decoration, as a large fill behind content, or as an error.
 
-**The Voices Belong to People Rule.** Speaker hues identify voices. Voice Amber's second job as "working" is the one established exception; add no others.
+**The Attention Is Amber Rule.** Errors and deadlines are Attention Amber. Red is never an error: in Subtle, red means the microphone is live.
 
-**The Warm Ground Rule.** Neutrals stay warm: a hue near 70° with chroma under 0.01. They are never blue-grey and never pure grey.
+**The Voices Belong to People Rule.** Speaker hues identify voices and nothing else. "Working" is a pulsing Paper dot, not a speaker's colour.
+
+**The Cool Ground Rule.** Neutrals stay cool: a hue near 255° with chroma 0.012 or less. They are never warm brown or charcoal.
 
 ## Typography
 
@@ -265,7 +269,7 @@ States.
 - **Transcript** (`transcript`): the translated line, or the only line when nothing is translated. It is the largest recurring text in the app and the reason the window is open.
   - A translation still pending shows at 14px Smoke with a blinking ellipsis.
   - It keeps the same line box, so the layout does not jump when the translation arrives.
-- **Transcript Live** (`transcript-live`): the live preview while someone speaks, italic, in Smoke, after a pulsing Raspberry dot.
+- **Transcript Live** (`transcript-live`): the live preview while someone speaks, italic, in Smoke, after a pulsing Vermilion dot.
 - **Summary** (`summary`): the notes summary paragraph.
 - **Body** (`body`): everything else at 14px, including controls.
   - The original-language line in the feed sits at 13.5px in Ash.
@@ -285,7 +289,7 @@ Times, durations, sizes and timers use `font-variant-numeric: tabular-nums`.
 ## Layout
 
 **The shell.**
-- **Columns.** A 208px sidebar (navigation, then status chips pinned to the bottom) and a fluid main area.
+- **Columns.** A 208px sidebar (the mark and name, navigation, then status chips pinned to the bottom) and a fluid main area.
 - **At 760px and below** the sidebar becomes a 64px icon rail: labels and status hide.
 - **Main area.** It never scrolls as a whole. Each view scrolls its own feed or page.
 
@@ -315,9 +319,9 @@ Times, durations, sizes and timers use `font-variant-numeric: tabular-nums`.
 ## Elevation & Depth
 
 Subtle is flat, layered by tone (owner's decision). At rest, depth comes from three surface tones and 1px hairlines:
-- Night Charcoal for the ground;
-- Panel Charcoal for containers;
-- Raised Charcoal for the selected or active layer.
+- Night Graphite for the ground;
+- Panel Graphite for containers;
+- Raised Graphite for the selected or active layer.
 
 Hover raises a surface one tone or strengthens its hairline; it never adds a shadow. Shadows exist only for things that float above the page.
 
@@ -337,7 +341,7 @@ Modest, familiar corners:
 | Radius | Used for |
 |---|---|
 | 4px | `code` and language tags |
-| 6px | terms, grades, timestamps |
+| 6px | terms, grades, timestamps, the 22px logo mark |
 | 8px | buttons, inputs, nav items |
 | 10px | setting groups, list items, search, toasts |
 | 14px | the larger cards: dictation, notes, the file drop zone |
@@ -350,79 +354,82 @@ Things that represent a live state or a binary switch are full pills (999px):
 - the dictation pill.
 
 Circles are the status language. 7–10px dots stand for:
-- ready, busy or failed in the status chips;
+- ready, working or failed in the status chips;
 - recording in the sidebar;
 - live text;
 - a speaker;
 - the dictation state.
 
-They pulse (opacity to 35% and back over 0.7–1.4s) only while the thing they stand for is live.
+They pulse (opacity to 35% and back over 0.7–1.4s) only while the thing they stand for is live or working.
 
 Lines are 1px everywhere, except the 2px speaker rule and the 1.5px dashed border of the file drop zone. Icons are 18px stroke icons (1.8px stroke, round caps and joins, `currentColor`), 15–16px inside buttons and search.
+
+**The mark.** Four rounded white bars of different heights, like a voice level, on a Vermilion rounded square. The source is `packaging/icon.png` (1024px); the app icons in `app/icons/` are generated from it with `cargo tauri icon`, and the sidebar draws the same bars as an inline SVG.
 
 ## Components
 
 ### Buttons
 Plain, familiar, quiet until hovered.
 - **Shape:** 8px corners (`rounded.md`), 32px tall; 28px with 13px text when small.
-- **Default:** Panel Charcoal with a Hairline Strong border and Paper text. On hover the border turns Ash.
-- **Primary:** Raspberry Signal fill, white text, Raspberry Signal Hover on hover. One per view at most.
-- **Danger:** a default button whose border and text turn Warn Coral on hover.
-- **Icon button:** 34px square, Hairline border, Ash icon. Hover brings Paper and Hairline Strong. "On" shows a Raspberry icon and border over the soft fill.
+- **Default:** Panel Graphite with a Hairline Strong border and Paper text. On hover the border turns Ash.
+- **Primary:** Vermilion Signal fill, white text, the hover shade on hover. One per view at most.
+- **Danger:** a default button whose border and text turn Attention Amber on hover.
+- **Icon button:** 34px square, Hairline border, Ash icon. Hover brings Paper and Hairline Strong. "On" shows a Vermilion icon and border over the soft fill.
 - **Record** (signature):
-  - Idle, it is a 36px Raspberry pill with a white dot and a 600-weight label. It presses to 97% scale.
-  - While recording, it turns Raised Charcoal with an inset ring, and the dot becomes a 2px-cornered Raspberry square: the stop symbol.
+  - Idle, it is a 36px Vermilion pill with a white dot and a 600-weight label. It presses to 97% scale.
+  - While recording, it turns Raised Graphite with an inset ring, and the dot becomes a 2px-cornered Vermilion square: the stop symbol.
 - **Transitions:** 0.15s on background, colour and border.
 
 ### Toggles
 - **Shape:** 40 × 22px pill with a 16px white knob.
-- **State:** the track is Hairline Strong when off and Raspberry Signal when on. The knob slides 18px in 0.2s.
+- **State:** the track is Hairline Strong when off and Vermilion Signal when on. The knob slides 18px in 0.2s.
 
 ### Chips and Tags
-- **Status chip:** a 7px dot plus 12px Ash text; the dot is Smoke, OK Green, Voice Amber (pulsing) or Warn Coral.
+- **Status chip:** a 7px dot plus 12px Ash text; the dot is Smoke (idle), OK Green (ready), Paper pulsing (working) or Attention Amber (failed).
 - **Tag:** 11px text in a pill with a Hairline Strong outline, Ash text, no fill.
-- **Term:** a removable vocabulary word. Raised Charcoal, Hairline border, 6px corners, and a × that turns Warn Coral on hover.
-- **Timestamp (`at`):** 11.5px tabular time on Raised Charcoal, 6px corners. On hover its border and text turn Raspberry Signal; clicking it seeks the recording.
+- **Term:** a removable vocabulary word. Raised Graphite, Hairline border, 6px corners, and a × that turns Attention Amber on hover.
+- **Timestamp (`at`):** 11.5px tabular time on Raised Graphite, 6px corners. On hover its border and text turn Vermilion; clicking it seeks the recording.
 
 ### Cards / Containers
 - **Corner Style:** 10px for groups and list items, 14px for the larger cards.
-- **Background:** Panel Charcoal on Night Charcoal; Raised Charcoal for a selected row and for hover on links.
+- **Background:** Panel Graphite on Night Graphite; Raised Graphite for a selected row and for hover on links.
 - **Shadow Strategy:** none (see Elevation & Depth).
 - **Border:** a 1px Hairline; rows inside a group are divided by the same Hairline.
 - **Internal Padding:** 13px × 16px for setting rows, 12px × 14px for list items, 20px for cards (notes: 15px × 18px).
+- **Card icons** (the notes card and strip) are Ash: an icon in a card is a label, not a signal.
 
 ### Inputs / Fields
-- **Style:** 32px tall, Panel Charcoal, 1px Hairline, 8px corners, 10px left padding. Selects draw their own Ash chevron.
-- **Hover / Focus:** the border goes to Hairline Strong on hover and to Raspberry Signal on focus. There is no glow and no outline.
+- **Style:** 32px tall, Panel Graphite, 1px Hairline, 8px corners, 10px left padding. Selects draw their own Ash chevron.
+- **Hover / Focus:** the border goes to Hairline Strong on hover and to Vermilion Signal on focus; the caret is Vermilion. There is no glow and no outline.
 - **Search:** 38px tall, 10px corners, a 16px Smoke magnifier inset 12px.
 - **Field labels** sit above the control in the uppercase Label style.
 - **Disabled:** 55% opacity.
 
 ### Navigation
-- **Style:** a vertical sidebar list of 18px icons and 14px labels, 8px × 10px padding, 8px corners, with no dividers except one hairline between groups.
+- **Style:** the mark and "Subtle" at the top, then a vertical list of 18px icons and 14px labels, 8px × 10px padding, 8px corners, with no dividers except one hairline between groups.
 - **States:**
   - default is Ash with no fill;
-  - hover is Panel Charcoal with Paper;
-  - active is Raised Charcoal with Paper and a Raspberry icon;
-  - a pulsing Raspberry dot at the right edge of "Meeting" while recording.
+  - hover is Panel Graphite with Paper;
+  - active is Raised Graphite with Paper and a Vermilion icon;
+  - a pulsing Vermilion dot at the right edge of "Meeting" while recording.
 - **Narrow windows:** at 760px and below, an icon-only 64px rail.
 
 ### Transcript Line (signature)
 - **Speaker header:** a 12px, 600-weight name in the speaker's hue, its 8px dot, and a tabular Smoke timestamp.
 - **Lines:** a 2px rule in the speaker's hue at 45% mix.
 - **Text:** the original at 13.5px Ash with a small outlined language code, then the translation in the Transcript style.
-- **Correcting a line:** clicking the text makes it editable on Raised Charcoal with the focus ring. A suggested rule appears underneath as a small bordered strip with a ×.
+- **Correcting a line:** clicking the text makes it editable on Raised Graphite with the focus ring. A suggested rule appears underneath as a small bordered strip with a ×.
 - **New lines** rise 4px and fade in over 0.25s.
 
 ### Dictation Pill (signature)
-A layered native window, not CSS.
-- **Shape:** 40px tall, fully round. Night Charcoal at 93% opacity with a 12%-white hairline edge.
+A layered native window (`subtle/overlay.py`), not CSS; its colours are the tokens' values.
+- **Shape:** 40px tall, fully round. Night Graphite at 93% opacity with a 12%-white hairline edge.
 - **Text:** 14px Segoe UI in Paper, with timings after it in Ash.
 - **Icon by state:**
-  - listening: five Raspberry microphone bars, newest on the right;
-  - working: three dots, one lit at a time;
-  - done: a green tick;
-  - error: an amber "!" disc.
+  - listening: five Vermilion microphone bars, newest on the right;
+  - working: three dots, one lit (Paper) at a time;
+  - done: an OK Green tick;
+  - error: an Attention Amber "!" disc.
 - **Position:** bottom of the screen, over every app. It never takes focus and stays out of screen capture.
 
 ## Do's and Don'ts
@@ -430,29 +437,19 @@ A layered native window, not CSS.
 ### Do:
 - **Do** take every colour from the CSS custom properties on `:root` in `subtle/web/style.css`. A new colour becomes a token there first, and it gets a light value once the light theme exists.
 - **Do** write new UI against tokens only, so the light theme (owner's decision: follow the system) can be added by giving the tokens light values. Those values are not decided yet; the dark theme stays the reference until they are.
-- **Do** keep the pill's colours equal to the tokens. `subtle/overlay.py` has drifted from them:
-
-  | Pill colour | Pill value | Token value |
-  |---|---|---|
-  | text | #edebe8 | #eeeae4 |
-  | dim | #a09c96 | #a59f96 |
-  | green | #52c481 | #5cc690 |
-  | amber | #f0aa3c | #f3b45a |
-
-- **Do** move Me Violet into a `:root` token. It is hard-coded in `.sme` today.
+- **Do** change the pill (`subtle/overlay.py`), the shell's window background (`app/src/main.rs`) and the mark (`packaging/icon.png`, then `cargo tauri icon`) together with the tokens: they repeat token values outside CSS.
 - **Do** keep a pending translation in the same line box as the finished one, so lines don't jump.
 - **Do** use `tabular-nums` for every time, duration, size and count.
 - **Do** let labels grow. The interface is to be localized broadly, so buttons and nav items must hold 30–40% longer words without clipping or wrapping into two lines.
 - **Do** honour reduced motion: `prefers-reduced-motion` turns off every animation and transition, as it does today.
 
 ### Don't:
-- **Don't** use neon, glows or RGB gradients. The logo's conic gradient (Raspberry, violet #8a5cf6, Voice Blue) is the only gradient in the system.
+- **Don't** use neon, glows or RGB gradients. The system has no gradients at all.
+- **Don't** drift back toward a pink or magenta accent on a warm dark ground: that is Handy's look, and leaving it is why Subtle is vermilion on graphite.
 - **Don't** add dashboard furniture: KPI cards, charts, marketing gradients or upsell banners inside the app.
 - **Don't** add meters, knobs or waveforms beyond the pill's five microphone bars and the four-bar speed glyph on the Models page.
 - **Don't** put a shadow on a resting card, group, row or the sidebar.
-- **Don't** use Raspberry Signal as a large fill, a background behind text, or decoration.
-- **Don't** make a pulse ambient. Pulsing means live right now (recording, listening, working); a static state never pulses.
-- **Don't** use Smoke for text the user must read to act: it is 3.3:1 on Night Charcoal.
-  - Instructions and errors use Ash or Paper.
-- **Don't** add more white-on-Raspberry text. It measures 3.8:1, below WCAG AA's 4.5:1 for 14px text, on the Record and primary buttons today.
-- **Don't** introduce blue-grey or pure-grey neutrals.
+- **Don't** use Vermilion Signal as a large fill, a background behind text, decoration, or an error.
+- **Don't** make a pulse ambient. Pulsing means live or working right now; a static state never pulses.
+- **Don't** set text dimmer than Smoke. It is the contrast floor (4.6:1 on Panel Graphite).
+- **Don't** introduce warm, brown or pure-grey neutrals.
