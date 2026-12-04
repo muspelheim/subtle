@@ -112,8 +112,10 @@ pub async fn rescue(app: &AppHandle) {
     if PUBKEY.starts_with("PLACEHOLDER") {
         return;
     }
-    let Ok(updater) = app.updater() else { return };
-    let Ok(Some(update)) = updater.check().await else { return };
+    // Nothing shows meanwhile: a dead network must not keep the user waiting long.
+    let Ok(updater) = app.updater_builder().timeout(Duration::from_secs(20)).build() else { return };
+    let Ok(Some(mut update)) = updater.check().await else { return };
+    update.timeout = Some(Duration::from_secs(300));
     let Ok(bytes) = update.download(|_, _| {}, || {}).await else { return };
     if update.install(&bytes).is_ok() {
         app.restart();
