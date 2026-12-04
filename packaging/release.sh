@@ -11,8 +11,9 @@
 # 3. The installer is cross-compiled in Docker (packaging/build-windows.sh) in a copy of
 #    the commit, build/release-src: what is released is what is committed.
 # 4. It is signed for VERSION with the updater's private key, ~/.config/subtle/updater.key
-#    (SUBTLE_UPDATER_KEY), whose password is asked here and never stored; the signature
-#    must be by app/updater.pub's key.
+#    (SUBTLE_UPDATER_KEY), whose password is asked first (one line on stdin) and tried on
+#    a scratch file before anything is built; it is never stored. The signature must be
+#    by app/updater.pub's key.
 # 5. infra's subtle/publish.sh (SUBTLE_INFRA, default ~/lab/infra) puts build/release/VERSION
 #    on updates.subtle.appkin.dev, unless --no-publish.
 set -euo pipefail
@@ -44,7 +45,23 @@ grep -q '^PLACEHOLDER' app/updater.pub && fail "app/updater.pub holds the placeh
 [[ -r "$KEY" ]] || fail "no updater key at $KEY"
 [[ -z "$(git status --porcelain)" ]] || fail "commit first: a release is built from a commit"
 
-# 2. The core, on Windows.
+# sign DIR FILE: FILE.sig beside it, for this version. The password goes in on stdin:
+# not on a command line, nor in the container's settings.
+sign() {
+  printf '%s\n' "$password" | docker run --rm -i -v "$1":/out -v "$KEY":/key/updater.key:ro \
+    subtle-build sh -c 'IFS= read -r TAURI_SIGNING_PRIVATE_KEY_PASSWORD && export TAURI_SIGNING_PRIVATE_KEY_PASSWORD &&
+      cargo tauri signer sign --private-key-path /key/updater.key --app-version "$1" "/out/$2" >/dev/null &&
+      chown "$3" /out/*' sh "$version" "$2" "$(id -u):$(id -g)"
+}
+IFS= read -r -s -p "Password of $KEY: " password || fail "no password"
+echo
+scratch="$(mktemp -d)"
+echo "a wrong password should fail now, not after the build" >"$scratch/try"
+sign "$scratch" try >/dev/null 2>&1 || { rm -rf "$scratch"; fail "that password does not open $KEY"; }
+rm -rf "$scratch"
+
+# 2. The core, on Windows. The builds read nothing from stdin.
+exec </dev/null
 temp="$(wslpath "$(cmd.exe /c 'echo %TEMP%' 2>/dev/null | tr -d '\r')")/subtle-release"
 rm -rf "$temp" && mkdir -p "$temp"
 git archive HEAD subtle packaging requirements.txt | tar -x -C "$temp"
@@ -63,13 +80,7 @@ setup="$src/build/installers/Subtle_${version}_x64-setup.exe"
 out="build/release/$version"
 rm -rf "$out" && mkdir -p "$out"
 cp "$setup" "$out/"
-IFS= read -r -s -p "Password of $KEY: " password
-echo
-# The password goes in on stdin: not on a command line, nor in the container's settings.
-printf '%s\n' "$password" | docker run --rm -i -v "$ROOT/$out":/out -v "$KEY":/key/updater.key:ro \
-  subtle-build sh -c 'IFS= read -r TAURI_SIGNING_PRIVATE_KEY_PASSWORD && export TAURI_SIGNING_PRIVATE_KEY_PASSWORD &&
-    cargo tauri signer sign --private-key-path /key/updater.key --app-version "$1" "/out/$2" >/dev/null &&
-    chown "$3" /out/*' sh "$version" "$(basename "$setup")" "$(id -u):$(id -g)"
+sign "$ROOT/$out" "$(basename "$setup")"
 unset password
 python3 -I "$INFRA/subtle/verify_minisign.py" app/updater.pub "$out/$(basename "$setup")" "$out/$(basename "$setup").sig" ||
   fail "the signature is not by app/updater.pub's key"
