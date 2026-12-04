@@ -1,5 +1,6 @@
 import os
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -27,6 +28,7 @@ def test_an_earlier_subtles_data_moves_once_and_nothing_else(home):
     models.migrate_data()
     assert (new / "models" / "parakeet.gguf").read_bytes() == b"weights" and (new / "subtle.db").exists()
     assert sorted(p.name for p in old.iterdir()) == ["Subtle.exe", "venv"]
+    assert not new.with_name(new.name + ".moving").exists()
     (old / "subtle.db").write_bytes(b"made later by the old app")
     models.migrate_data()  # once: the new folder is there
     assert (new / "subtle.db").read_bytes() == b"db"
@@ -42,9 +44,32 @@ def test_something_in_use_moves_nothing(home, monkeypatch):
         real(src, dst)
 
     monkeypatch.setattr(models.os, "replace", locked)
-    with pytest.raises(RuntimeError, match="quit the Subtle that is running"):
+    with pytest.raises(RuntimeError, match="Quit the Subtle that is running"):
         models.migrate_data()
-    assert (old / "models" / "parakeet.gguf").exists() and not models.data_dir().exists()
+    new = models.data_dir()
+    assert (old / "models" / "parakeet.gguf").exists() and not new.exists()
+    assert not new.with_name(new.name + ".moving").exists()
+
+
+def test_what_could_not_go_back_moves_on_at_the_next_start(home, monkeypatch):
+    tmp, old = home
+    real = os.replace
+    stuck = {"subtle.db"}
+
+    def locked(src, dst):
+        if Path(src).name in stuck or (Path(dst).parent == old and stuck):  # nothing goes back either
+            raise PermissionError("in use by another process")
+        real(src, dst)
+
+    monkeypatch.setattr(models.os, "replace", locked)
+    with pytest.raises(RuntimeError):
+        models.migrate_data()
+    new = models.data_dir()
+    assert not new.exists()  # never half of it in the data folder
+    stuck.clear()  # the old Subtle quit
+    models.migrate_data()
+    assert (new / "models" / "parakeet.gguf").read_bytes() == b"weights" and (new / "subtle.db").exists()
+    assert not new.with_name(new.name + ".moving").exists()
 
 
 def test_the_data_folder_on_each_os(monkeypatch, tmp_path):

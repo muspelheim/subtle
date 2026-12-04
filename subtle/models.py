@@ -122,28 +122,39 @@ EARLIER = ("models", "llama.cpp", "sessions", "dictations", "settings.json", "su
 
 
 def migrate_data() -> None:
-    """Move an earlier Subtle's data into data_dir(), once (a rename: instant on one
-    disk). If something is in use (that Subtle still runs), nothing moves."""
+    """Move an earlier Subtle's data into data_dir(), once (renames: instant on one
+    disk). Everything goes into a folder next to it, renamed to data_dir() at the
+    end, so data_dir() never holds half of it: if something is in use (that Subtle
+    still runs), what moved goes back, and what could not go back moves on at the
+    next start."""
     if sys.platform == "win32":
         old = Path(os.environ["LOCALAPPDATA"]) / "subtle"
     else:
         old = Path.home() / ".cache" / "subtle"
     new = data_dir()
-    found = [old / name for name in EARLIER if (old / name).exists()] if old.is_dir() else []
-    if new.exists() or not found:
+    if new.exists():
         return
-    new.mkdir(parents=True)
+    moving = new.with_name(new.name + ".moving")
+    found = [old / name for name in EARLIER if (old / name).exists()] if old.is_dir() else []
+    if not found and not moving.exists():
+        return
+    moving.mkdir(parents=True, exist_ok=True)
     moved = []
     try:
         for entry in found:
-            os.replace(entry, new / entry.name)
+            os.replace(entry, moving / entry.name)
             moved.append(entry)
+        os.replace(moving, new)
     except OSError as e:
-        for entry in reversed(moved):  # all or nothing: history must not end up in two places
-            os.replace(new / entry.name, entry)
-        new.rmdir()
-        raise RuntimeError(f"Subtle's data could not move from {old} to {new} ({e}): "
-                           "quit the Subtle that is running and start again") from e
+        try:
+            for entry in reversed(moved):
+                os.replace(moving / entry.name, entry)
+                moved.remove(entry)
+            moving.rmdir()
+        except OSError:
+            pass
+        raise RuntimeError(f"Subtle's data could not move from {old} to {new} ({e}). Quit the Subtle "
+                           "that is running, close what has its files open, and start again") from e
 
 
 def path(spec: Spec) -> Path:

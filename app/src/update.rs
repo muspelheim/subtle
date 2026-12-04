@@ -5,8 +5,12 @@
 //! nothing runs (no meeting, dictation, file or notes): the core quits first, then
 //! Windows runs the setup passively and it restarts the app; macOS and Linux swap
 //! the app and it restarts here. Each step goes to the core, which shows it in
-//! Settings.
+//! Settings. A version that could not be installed is not tried again by itself
+//! ("Check now" does), and a core that does not start looks for a version that
+//! mends it (`rescue`).
 
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use serde_json::{json, Value};
@@ -29,24 +33,24 @@ pub fn start(app: &AppHandle) {
     report(app, json!({"state": "current", "current": current}));
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        wait(&app, FIRST_CHECK).await;
+        let mut asked = wait(&app, FIRST_CHECK).await;
         loop {
-            once(&app).await;
-            wait(&app, EVERY).await;
+            once(&app, asked).await;
+            asked = wait(&app, EVERY).await;
         }
     });
 }
 
-/// This long, or until "Check now".
-async fn wait(app: &AppHandle, how_long: Duration) {
+/// This long, or until "Check now" (then true).
+async fn wait(app: &AppHandle, how_long: Duration) -> bool {
     let shell = app.state::<Shell>();
     tokio::select! {
-        _ = tokio::time::sleep(how_long) => {}
-        _ = shell.check_now.notified() => {}
+        _ = tokio::time::sleep(how_long) => false,
+        _ = shell.check_now.notified() => true,
     }
 }
 
-async fn once(app: &AppHandle) {
+async fn once(app: &AppHandle, asked: bool) {
     let current = app.package_info().version.to_string();
     report(app, json!({"state": "checking", "current": current}));
     let found = match app.updater() {
@@ -55,10 +59,17 @@ async fn once(app: &AppHandle) {
     };
     let update = match found {
         Ok(Some(update)) => update,
-        Ok(None) => return report(app, json!({"state": "current", "current": current})),
+        Ok(None) => {
+            forget_failure(app);
+            return report(app, json!({"state": "current", "current": current}));
+        }
         Err(e) => return report(app, json!({"state": "error", "current": current, "message": e.to_string()})),
     };
     let version = update.version.clone();
+    if let Some(why) = failure(app, &version).filter(|_| !asked) {
+        let message = format!("Version {version} could not be installed ({why}). Check now tries again{}.", MANUALLY);
+        return report(app, json!({"state": "error", "current": current, "message": message}));
+    }
     let (mut got, mut shown) = (0u64, 0u64);
     let downloaded = update
         .download(
@@ -84,17 +95,69 @@ async fn once(app: &AppHandle) {
     report(app, json!({"state": "installing", "current": current, "version": version}));
     let handle = app.clone();
     let _ = tauri::async_runtime::spawn_blocking(move || stop_core(&handle)).await;
+    if app.state::<Shell>().quit_asked.load(Ordering::SeqCst) {
+        return; // Quit meanwhile: it ends the app, which installs at the next start
+    }
     if let Err(e) = update.install(&bytes) {
-        eprintln!("update: {e}"); // the core is gone: start again in this version
+        // Nothing changed: start again in this version, which leaves that one alone.
+        remember_failure(app, &version, &e.to_string());
     }
     app.restart(); // Windows does not get here: the setup has taken over
 }
 
-/// Whether nothing runs in the core now (it answers {"type": "idle"}).
+/// The core did not start, perhaps because this version is broken: a newer one
+/// may mend it. Installs one if there is (Windows: the setup takes over); returns
+/// when there is none or it could not be had.
+pub async fn rescue(app: &AppHandle) {
+    if PUBKEY.starts_with("PLACEHOLDER") {
+        return;
+    }
+    let Ok(updater) = app.updater() else { return };
+    let Ok(Some(update)) = updater.check().await else { return };
+    let Ok(bytes) = update.download(|_, _| {}, || {}).await else { return };
+    if update.install(&bytes).is_ok() {
+        app.restart();
+    }
+}
+
+/// Where to get the installer by hand.
+const MANUALLY: &str = if cfg!(windows) {
+    ", or install it from https://updates.subtle.appkin.dev/latest/Subtle-x64-setup.exe"
+} else {
+    ""
+};
+
+/// A version whose install failed, and why ({"version", "message"}): the restart
+/// after it must not try it again by itself.
+fn failure_file(app: &AppHandle) -> Option<PathBuf> {
+    app.path().app_local_data_dir().ok().map(|dir| dir.join("update-failed.json"))
+}
+
+fn failure(app: &AppHandle, version: &str) -> Option<String> {
+    let text = std::fs::read_to_string(failure_file(app)?).ok()?;
+    let failed: Value = serde_json::from_str(&text).ok()?;
+    (failed["version"] == version).then(|| failed["message"].as_str().unwrap_or("").to_string())
+}
+
+fn remember_failure(app: &AppHandle, version: &str, message: &str) {
+    if let Some(path) = failure_file(app) {
+        let _ = std::fs::write(path, json!({"version": version, "message": message}).to_string());
+    }
+}
+
+fn forget_failure(app: &AppHandle) {
+    if let Some(path) = failure_file(app) {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// Whether nothing runs in the core now (it answers {"type": "idle"} with the same id).
 async fn idle(app: &AppHandle) -> bool {
+    let shell = app.state::<Shell>();
     let (answer, answered) = tokio::sync::oneshot::channel();
-    *app.state::<Shell>().idle.lock().unwrap() = Some(answer);
-    send(app, json!({"call": "idle"}));
+    let id = shell.asks.fetch_add(1, Ordering::SeqCst);
+    *shell.idle.lock().unwrap() = Some((id, answer));
+    send(app, json!({"call": "idle", "id": id}));
     matches!(tokio::time::timeout(Duration::from_secs(10), answered).await, Ok(Ok(true)))
 }
 

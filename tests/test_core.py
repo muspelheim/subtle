@@ -11,7 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 # downloads (boot fetches the models).
 START = """
 import sys
-import subtle.controller as c, subtle.hotkeys as h
+import subtle.controller as c, subtle.hotkeys as h, subtle.system as system
+system.INSTANCE_PORT = int(sys.argv[1])  # never a real Subtle's
 c.Controller.boot = lambda self: None
 class Keys:
     def __init__(self, controller): self.dictation = type("D", (), {"on_level": None})()
@@ -24,10 +25,18 @@ sys.exit(main())
 """
 
 
-def core(tmp_path):
+def free_port() -> int:
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def core(tmp_path, port=None):
     env = {**{k: v for k, v in os.environ.items() if k != "XDG_DATA_HOME"}, "HOME": str(tmp_path), "PYTHONPATH": str(ROOT)}
-    return subprocess.Popen([sys.executable, "-c", START], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            env=env, text=True, encoding="utf-8")
+    return subprocess.Popen([sys.executable, "-c", START, str(port or free_port())], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, env=env, text=True, encoding="utf-8")
 
 
 def test_it_says_where_it_serves_and_quits_when_asked(tmp_path):
@@ -52,9 +61,42 @@ def test_the_shell_going_away_quits_it(tmp_path):
 def test_it_says_when_an_update_may_install_and_shows_the_updater(tmp_path):
     p = core(tmp_path)
     assert json.loads(p.stdout.readline())["type"] == "ready"
-    for message in ({"call": "idle"}, {"call": "update", "state": {"state": "ready", "version": "0.2.0"}}):
+    for message in ({"call": "idle", "id": 7}, {"call": "update", "state": {"state": "ready", "version": "0.2.0"}}):
         p.stdin.write(json.dumps(message) + "\n")
     p.stdin.flush()
-    assert json.loads(p.stdout.readline()) == {"type": "idle", "idle": True}  # nothing runs
+    assert json.loads(p.stdout.readline()) == {"type": "idle", "idle": True, "id": 7}  # nothing runs
     p.stdin.close()
     assert p.wait(timeout=20) == 0
+
+
+def test_a_shell_that_died_reads_nothing_and_quitting_still_works(tmp_path):
+    """The shell killed (Task Manager, an installer): both pipes close. What the
+    core still sends on its way out (a meeting's last status) must not stop it."""
+    import urllib.parse
+    import urllib.request
+
+    p = core(tmp_path)
+    ready = json.loads(p.stdout.readline())
+    p.stdout.close()
+    url = urllib.parse.urlparse(ready["url"])
+    base = f"{url.scheme}://{url.netloc}"
+    request = urllib.request.Request(base + "/api/settings", json.dumps({"changes": {"on_top": True}}).encode(),
+                                     {"Origin": base, "X-Subtle-Token": urllib.parse.parse_qs(url.query)["t"][0]})
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # not urlopen's: other tests set its proxy
+    assert "error" not in json.loads(direct.open(request).read())  # its "settings" event had nowhere to go
+    p.stdin.write("not json\n" + json.dumps({"call": "quit"}) + "\n")
+    p.stdin.flush()
+    assert p.wait(timeout=20) == 0
+
+
+def test_one_subtle_at_a_time(tmp_path):
+    port = free_port()
+    first = core(tmp_path, port)
+    assert json.loads(first.stdout.readline())["type"] == "ready"
+    second = core(tmp_path / "other", port)
+    message = json.loads(second.stdout.readline())
+    assert message["type"] == "error" and "Another Subtle is running" in message["message"]
+    assert second.wait(timeout=20) == 1
+    assert json.loads(first.stdout.readline()) == {"type": "show"}  # the second asked it to show its window
+    first.stdin.close()
+    assert first.wait(timeout=20) == 0

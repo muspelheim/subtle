@@ -2,16 +2,18 @@
 //! computer, and the installer. Everything else is the core (`subtle-core
 //! --core`, the Python app packaged by PyInstaller), started here as a child:
 //! its stdout tells the shell where its UI is served and what changes
-//! ("ready", "status", "settings", "error" JSON lines), its stdin takes the
-//! shell's commands ({"call": "toggle_meeting"}, {"call": "quit"}). The
+//! ("ready", "status", "settings", "error", "show" JSON lines), its stdin takes
+//! the shell's commands ({"call": "toggle_meeting"}, {"call": "quit"}). The
 //! window shows the page the core serves on 127.0.0.1. Updates: update.rs.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
@@ -26,17 +28,30 @@ mod update;
 
 /// Saving a meeting at Quit takes seconds: wait this long for the core.
 const QUIT_WAIT: Duration = Duration::from_secs(120);
+/// The core's last lines on stderr, kept to say why it did not start.
+const ERROR_LINES: usize = 30;
 
 #[derive(Default)]
 struct Shell {
     stdin: Mutex<Option<ChildStdin>>,
     child: Mutex<Option<Child>>,
+    /// One stop at a time: Quit and the updater may both stop the core, and
+    /// neither goes on before it has exited.
+    stopping: Mutex<()>,
+    /// What the core wrote to stderr before its log took over (a traceback when
+    /// it could not start).
+    errors: Mutex<VecDeque<String>>,
     settings: Mutex<Value>,
     log: Mutex<String>,
+    recording: AtomicBool,
     meeting: Mutex<Option<MenuItem<Wry>>>,
+    /// The core is stopping, or stopped, on purpose: its going away is no failure.
     quitting: AtomicBool,
-    /// The answer to {"call": "idle"} goes here (update.rs).
-    idle: Mutex<Option<tokio::sync::oneshot::Sender<bool>>>,
+    /// The user asked to quit: an update must not start the app again.
+    quit_asked: AtomicBool,
+    /// The answer to {"call": "idle", "id"} goes here, for that id only (update.rs).
+    idle: Mutex<Option<(u64, tokio::sync::oneshot::Sender<bool>)>>,
+    asks: AtomicU64,
     /// Check for an update now, not at the next hour (Settings, "Check now").
     check_now: tokio::sync::Notify,
 }
@@ -56,12 +71,15 @@ fn main() {
         .setup(|app| {
             let handle = app.handle().clone();
             match start_core(&handle) {
-                Ok(stdout) => {
+                Ok((stdout, errors)) => {
                     let hidden = std::env::args().any(|a| a == "--hidden");
-                    std::thread::spawn(move || read_core(handle, stdout, hidden));
+                    std::thread::spawn(move || read_core(handle, stdout, errors, hidden));
                 }
                 Err(e) => {
-                    std::thread::spawn(move || fail(&handle, &format!("Subtle's core could not be started: {e}")));
+                    std::thread::spawn(move || {
+                        tauri::async_runtime::block_on(update::rescue(&handle));
+                        fail(&handle, &format!("Subtle's core could not be started: {e}"))
+                    });
                 }
             }
             Ok(())
@@ -70,7 +88,7 @@ fn main() {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 let app = window.app_handle();
-                if setting(app, "tray", true) {
+                if app.tray_by_id("subtle").is_some() {
                     let _ = window.hide(); // it keeps running in the tray
                 } else {
                     quit(app);
@@ -90,7 +108,7 @@ fn main() {
 
 /// The core's command: the packaged one next to the shell, or `SUBTLE_CORE`
 /// (development: "python -P -m subtle").
-fn start_core(app: &AppHandle) -> Result<ChildStdout, String> {
+fn start_core(app: &AppHandle) -> Result<(ChildStdout, JoinHandle<()>), String> {
     let mut command = match std::env::var("SUBTLE_CORE") {
         Ok(line) => {
             let mut parts = line.split_whitespace();
@@ -104,7 +122,7 @@ fn start_core(app: &AppHandle) -> Result<ChildStdout, String> {
             Command::new(dir.join("core").join(name))
         }
     };
-    command.arg("--core").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    command.arg("--core").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -112,18 +130,40 @@ fn start_core(app: &AppHandle) -> Result<ChildStdout, String> {
     }
     let mut child = command.spawn().map_err(|e| e.to_string())?;
     let stdout = child.stdout.take().ok_or("no pipe from the core")?;
+    let stderr = child.stderr.take().ok_or("no pipe from the core")?;
+    let handle = app.clone();
+    let errors = std::thread::spawn(move || keep_errors(&handle, stderr));
     let shell = app.state::<Shell>();
     *shell.stdin.lock().unwrap() = child.stdin.take();
     *shell.child.lock().unwrap() = Some(child);
-    Ok(stdout)
+    Ok((stdout, errors))
+}
+
+fn keep_errors(app: &AppHandle, stderr: ChildStderr) {
+    let shell = app.state::<Shell>();
+    let mut reader = BufReader::new(stderr);
+    let mut line = Vec::new();
+    while matches!(reader.read_until(b'\n', &mut line), Ok(n) if n > 0) {
+        let mut errors = shell.errors.lock().unwrap();
+        if errors.len() == ERROR_LINES {
+            errors.pop_front();
+        }
+        errors.push_back(String::from_utf8_lossy(&line).trim_end().to_string());
+        line.clear();
+    }
 }
 
 /// The core's messages, until it exits.
-fn read_core(app: AppHandle, stdout: ChildStdout, hidden: bool) {
+fn read_core(app: AppHandle, stdout: ChildStdout, errors: JoinHandle<()>, hidden: bool) {
+    let shell = app.state::<Shell>();
     let mut ready = false;
-    for line in BufReader::new(stdout).lines() {
-        let Ok(line) = line else { break };
-        let Ok(message) = serde_json::from_str::<Value>(&line) else { continue };
+    let mut reader = BufReader::new(stdout);
+    let mut bytes = Vec::new();
+    // Lossy: a stray byte that is not UTF-8 is no reason to take a healthy core for dead.
+    while matches!(reader.read_until(b'\n', &mut bytes), Ok(n) if n > 0) {
+        let message = serde_json::from_str::<Value>(String::from_utf8_lossy(&bytes).trim());
+        bytes.clear();
+        let Ok(message) = message else { continue };
         match message["type"].as_str() {
             Some("ready") => {
                 ready = true;
@@ -132,23 +172,35 @@ fn read_core(app: AppHandle, stdout: ChildStdout, hidden: bool) {
             Some("status") => on_status(&app, &message),
             Some("settings") => on_settings(&app, &message),
             Some("idle") => {
-                if let Some(answer) = app.state::<Shell>().idle.lock().unwrap().take() {
-                    let _ = answer.send(message["idle"].as_bool().unwrap_or(false));
+                let mut asked = shell.idle.lock().unwrap();
+                if asked.as_ref().is_some_and(|(id, _)| message["id"].as_u64() == Some(*id)) {
+                    if let Some((_, answer)) = asked.take() {
+                        let _ = answer.send(message["idle"].as_bool().unwrap_or(false));
+                    }
                 }
             }
-            Some("check_updates") => app.state::<Shell>().check_now.notify_one(),
+            Some("show") => show(&app), // another launch (run.cmd) asked for the window
+            Some("check_updates") => shell.check_now.notify_one(),
             Some("error") => {
                 return fail(&app, &format!("Subtle could not start: {}", message["message"].as_str().unwrap_or("")));
             }
             _ => {}
         }
     }
-    let shell = app.state::<Shell>();
-    if !shell.quitting.load(Ordering::SeqCst) {
-        let log = shell.log.lock().unwrap().clone();
-        let what = if ready { "Subtle stopped unexpectedly." } else { "Subtle's core did not start." };
-        fail(&app, &if log.is_empty() { what.to_string() } else { format!("{what}\n\nDetails: {log}") });
+    if shell.quitting.load(Ordering::SeqCst) {
+        return;
     }
+    if ready {
+        let log = shell.log.lock().unwrap().clone();
+        return fail(&app, &format!("Subtle stopped unexpectedly.\n\nDetails: {log}"));
+    }
+    let deadline = Instant::now() + Duration::from_secs(2); // the rest of its stderr
+    while !errors.is_finished() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    tauri::async_runtime::block_on(update::rescue(&app));
+    let errors = shell.errors.lock().unwrap().iter().cloned().collect::<Vec<_>>().join("\n");
+    fail(&app, &format!("Subtle's core did not start.\n\n{errors}"));
 }
 
 fn on_ready(app: &AppHandle, message: &Value, hidden: bool) {
@@ -158,9 +210,9 @@ fn on_ready(app: &AppHandle, message: &Value, hidden: bool) {
     let Some(url) = message["url"].as_str().and_then(|u| u.parse().ok()) else {
         return fail(app, "Subtle's core gave no address for its window.");
     };
-    let tray = setting(app, "tray", true);
+    shell.recording.store(message["status"]["recording"].as_bool().unwrap_or(false), Ordering::SeqCst);
     // Never hidden without a tray: there would be no way back to it.
-    let visible = !(tray && (hidden || setting(app, "start_hidden", false)));
+    let visible = !(setting(app, "tray", true) && (hidden || setting(app, "start_hidden", false)));
     let built = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
         .title("Subtle")
         .inner_size(1200.0, 780.0)
@@ -172,20 +224,31 @@ fn on_ready(app: &AppHandle, message: &Value, hidden: bool) {
     if let Err(e) = built {
         return fail(app, &format!("Subtle's window could not open: {e}"));
     }
-    if tray {
-        let recording = message["status"]["recording"].as_bool().unwrap_or(false);
-        let handle = app.clone();
-        let _ = app.run_on_main_thread(move || {
-            if let Err(e) = build_tray(&handle, recording) {
-                eprintln!("tray: {e}");
-            }
-        });
-    }
+    sync_tray(app);
     sync_autostart(app);
     update::start(app);
 }
 
-fn build_tray(app: &AppHandle, recording: bool) -> tauri::Result<()> {
+/// The tray icon as the settings say: built, or removed, when they change.
+fn sync_tray(app: &AppHandle) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let wanted = setting(&handle, "tray", true);
+        let there = handle.tray_by_id("subtle").is_some();
+        if wanted && !there {
+            if let Err(e) = build_tray(&handle) {
+                eprintln!("tray: {e}");
+                show(&handle); // it may have started hidden: no way back to it otherwise
+            }
+        } else if !wanted && there {
+            handle.remove_tray_by_id("subtle");
+            *handle.state::<Shell>().meeting.lock().unwrap() = None;
+        }
+    });
+}
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let recording = app.state::<Shell>().recording.load(Ordering::SeqCst);
     let open = MenuItem::with_id(app, "open", "Open Subtle", true, None::<&str>)?;
     let meeting = MenuItem::with_id(app, "meeting", meeting_label(recording), true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
@@ -222,9 +285,12 @@ fn meeting_label(recording: bool) -> &'static str {
 }
 
 fn on_status(app: &AppHandle, status: &Value) {
-    if let Some(item) = app.state::<Shell>().meeting.lock().unwrap().as_ref() {
-        let _ = item.set_text(meeting_label(status["recording"].as_bool().unwrap_or(false)));
-    }
+    let shell = app.state::<Shell>();
+    let recording = status["recording"].as_bool().unwrap_or(false);
+    shell.recording.store(recording, Ordering::SeqCst);
+    if let Some(item) = shell.meeting.lock().unwrap().as_ref() {
+        let _ = item.set_text(meeting_label(recording));
+    };
 }
 
 fn on_settings(app: &AppHandle, settings: &Value) {
@@ -232,6 +298,7 @@ fn on_settings(app: &AppHandle, settings: &Value) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_always_on_top(setting(app, "on_top", false));
     }
+    sync_tray(app);
     sync_autostart(app);
 }
 
@@ -272,7 +339,7 @@ fn send(app: &AppHandle, command: Value) {
 
 /// Quit: the core saves a running meeting first, then the shell ends.
 fn quit(app: &AppHandle) {
-    if app.state::<Shell>().quitting.load(Ordering::SeqCst) {
+    if app.state::<Shell>().quit_asked.swap(true, Ordering::SeqCst) {
         return;
     }
     if let Some(window) = app.get_webview_window("main") {
@@ -289,6 +356,7 @@ fn quit(app: &AppHandle) {
 /// meeting first. Its going away is then no failure.
 fn stop_core(app: &AppHandle) {
     let shell = app.state::<Shell>();
+    let _one = shell.stopping.lock().unwrap();
     shell.quitting.store(true, Ordering::SeqCst);
     send(app, json!({"call": "quit"}));
     let child = shell.child.lock().unwrap().take();

@@ -118,3 +118,36 @@ def test_the_shells_updater_shows_in_settings_and_check_now_reaches_it():
     assert asked and events[-1] == {"type": "update", "state": "downloading", "current": "0.1.0",
                                     "version": "0.2.0", "progress": 40}
     assert c.api_state()["update"]["version"] == "0.2.0"
+
+
+def test_quitting_waits_for_a_meeting_that_is_saving(monkeypatch):
+    """Stop, then Quit at once: the stop runs on another thread and must finish
+    before the app ends (the session is already off the controller by then)."""
+    import threading
+    import time
+    from types import SimpleNamespace
+
+    from subtle import llm
+
+    c = Controller()
+    monkeypatch.setattr(llm, "stop", lambda: None)
+    saving, saved = threading.Event(), []
+
+    def stop():
+        saving.set()
+        time.sleep(0.3)
+        saved.append(True)
+
+    monkeypatch.setattr(c, "_auto_notes", lambda session_id: None)
+    c.session = SimpleNamespace(stop=stop, recorder=SimpleNamespace(id="x", folder="/nowhere"))
+    threading.Thread(target=c.api_stop, daemon=True).start()
+    assert saving.wait(5)
+    c.shutdown()
+    assert saved == [True]
+
+
+def test_an_update_waits_for_downloads():
+    c = Controller()
+    assert c.busy() is False
+    c.downloads["parakeet-ultra"] = 0.4
+    assert c.busy() is True

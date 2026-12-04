@@ -7,8 +7,9 @@
 #
 # 1. VERSION must be app/tauri.conf.json's and app/Cargo.toml's version.
 # 2. The core is built on Windows (packaging/build_core.py, with the py launcher's 3.12)
-#    in a copy of the source under %TEMP%, and copied to build/core/subtle-core.
-# 3. The installer is cross-compiled in Docker (packaging/build-windows.sh).
+#    in a copy of the commit under %TEMP%.
+# 3. The installer is cross-compiled in Docker (packaging/build-windows.sh) in a copy of
+#    the commit, build/release-src: what is released is what is committed.
 # 4. It is signed for VERSION with the updater's private key, ~/.config/subtle/updater.key
 #    (SUBTLE_UPDATER_KEY), whose password is asked here and never stored; the signature
 #    must be by app/updater.pub's key.
@@ -26,10 +27,15 @@ fail() {
   exit 1
 }
 
+usage="usage: release.sh VERSION [--no-publish]"
 version="${1:-}"
 publish=1
-[[ "${2:-}" == "--no-publish" ]] && publish=0
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "usage: release.sh VERSION [--no-publish]"
+case "$#:${2:-}" in
+  1:) ;;
+  2:--no-publish) publish=0 ;;
+  *) fail "$usage" ;;
+esac
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "$usage"
 conf="$(python3 -c 'import json; print(json.load(open("app/tauri.conf.json"))["version"])')"
 crate="$(sed -n 's/^version = "\(.*\)"$/\1/p' app/Cargo.toml | head -n 1)"
 [[ "$conf" == "$version" && "$crate" == "$version" ]] ||
@@ -43,20 +49,21 @@ temp="$(wslpath "$(cmd.exe /c 'echo %TEMP%' 2>/dev/null | tr -d '\r')")/subtle-r
 rm -rf "$temp" && mkdir -p "$temp"
 git archive HEAD subtle packaging requirements.txt | tar -x -C "$temp"
 (cd "$temp" && py.exe -3.12 packaging/build_core.py)
-rm -rf build/core && mkdir -p build/core
-cp -r "$temp/build/core/subtle-core" build/core/
 
-# 3. The installer.
-rm -f build/installers/*-setup.exe
-packaging/build-windows.sh
-setup="build/installers/Subtle_${version}_x64-setup.exe"
+# 3. The installer, from the commit too.
+src="$ROOT/build/release-src"
+rm -rf "$src" && mkdir -p "$src/build/core"
+git archive HEAD | tar -x -C "$src"
+cp -r "$temp/build/core/subtle-core" "$src/build/core/"
+"$src/packaging/build-windows.sh"
+setup="$src/build/installers/Subtle_${version}_x64-setup.exe"
 [[ -f "$setup" ]] || fail "$setup was not built"
 
 # 4. The signature, bound to the version (the app requires it: requireSignedVersion).
 out="build/release/$version"
 rm -rf "$out" && mkdir -p "$out"
 cp "$setup" "$out/"
-read -r -s -p "Password of $KEY: " password
+IFS= read -r -s -p "Password of $KEY: " password
 echo
 # The password goes in on stdin: not on a command line, nor in the container's settings.
 printf '%s\n' "$password" | docker run --rm -i -v "$ROOT/$out":/out -v "$KEY":/key/updater.key:ro \

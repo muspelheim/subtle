@@ -94,9 +94,10 @@ def run_core(args) -> int:
     and the dialogs and starts with the computer. Its stdout carries JSON lines to
     the shell: {"type": "ready", "url", "settings", "status"} once it serves, then
     every "status" and "settings" event ({"type": "error", "message"} if it cannot
-    start), {"type": "idle", "idle"} when asked, {"type": "check_updates"} when the
-    user asks for that. Its stdin, JSON lines from the shell: {"call": "toggle_meeting"},
-    {"call": "idle"} (may an update install now?), {"call": "update", "state"} (the
+    start), {"type": "idle", "idle", "id"} when asked, {"type": "check_updates"} when the
+    user asks for that, {"type": "show"} when another launch wants the window. Its stdin,
+    JSON lines from the shell: {"call": "toggle_meeting"}, {"call": "idle", "id"} (may an
+    update install now?), {"call": "update", "state"} (the
     shell's updater, shown in Settings), {"call": "quit"}; stdin closing (the shell is
     gone) quits too. Quitting saves a running meeting first. Everything else it prints
     goes to subtle.log."""
@@ -106,19 +107,32 @@ def run_core(args) -> int:
 
     shell = os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8", buffering=1)
     sending = threading.Lock()
+    gone = threading.Event()  # the shell's end of the pipe closed: nobody reads any more
 
     def send(message: dict) -> None:
         with sending:
-            shell.write(json.dumps(message, ensure_ascii=False) + "\n")
-            shell.flush()
+            if gone.is_set():
+                return
+            try:
+                shell.write(json.dumps(message, ensure_ascii=False) + "\n")
+                shell.flush()
+            except (OSError, ValueError):  # quitting must still save the meeting
+                gone.set()
 
     _log_to_file()
+    for fd in (1, 2):  # what native code prints goes to the log too, never onto the shell's pipe
+        os.dup2(sys.stdout.fileno(), fd)
     try:
         from .controller import Controller
         from .hotkeys import Hotkeys
         from .overlay import Overlay
         from .server import Server
+        from .system import claim_instance
 
+        # One Subtle per user: a second (run.cmd) asks this one to show its window.
+        if not claim_instance(lambda: send({"type": "show"})):
+            send({"type": "error", "message": "Another Subtle is running: quit it (its tray icon, Quit) and start again"})
+            return 1
         controller = Controller(args.backend)
         controller.set_autostart = lambda enabled: None  # the shell's: it starts with the computer
         controller.check_updates = lambda: send({"type": "check_updates"})  # the shell updates the app
@@ -143,15 +157,18 @@ def run_core(args) -> int:
     send({"type": "ready", "url": server.url, "settings": controller.settings.snapshot(),
           "status": controller.status(), "log": str(data_dir() / "subtle.log")})
     try:
-        for line in sys.stdin:
-            message = json.loads(line) if line.strip() else {}
-            call = message.get("call")
+        for line in sys.stdin.buffer:  # UTF-8 from the shell, whatever Windows' code page
+            try:
+                message = json.loads(line.decode("utf-8", "replace"))
+            except ValueError:
+                continue
+            call = message.get("call") if isinstance(message, dict) else None
             if call == "quit":
                 break
             if call == "toggle_meeting":
                 threading.Thread(target=controller.toggle_meeting, daemon=True).start()
             elif call == "idle":
-                send({"type": "idle", "idle": not controller.busy()})
+                send({"type": "idle", "idle": not controller.busy(), "id": message.get("id")})
             elif call == "update":
                 controller.set_update(message.get("state") or {})
     finally:

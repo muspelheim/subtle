@@ -84,8 +84,10 @@ class Controller:
         threading.Thread(target=self._fetch, daemon=True).start()
 
     def busy(self) -> bool:
-        """Something runs that an update must not cut short."""
-        return self._busy()
+        """Something runs that an update must not cut short (a download would start over)."""
+        with self.lock:
+            downloading = bool(self.downloads)
+        return downloading or self._busy()
 
     def _busy(self) -> bool:
         """Something is using the models right now."""
@@ -139,9 +141,12 @@ class Controller:
 
     def _fetch_llm(self) -> None:
         """The language model's files; its state stays as it is (a start may come meanwhile)."""
+        fetched = {llm.MODEL.id}
+
         def progress(spec, done, total):
             with self.lock:
                 self.downloads[spec.id] = done / max(total, 1)
+                fetched.add(spec.id)  # the runtime too
             self.emit("download", id=spec.id, progress=done / max(total, 1))
 
         try:
@@ -151,8 +156,10 @@ class Controller:
                 if self.translator == "idle":
                     self.translator = str(e)
         with self.lock:
-            self.downloads.pop(llm.MODEL.id, None)
-        self.emit("download", id=llm.MODEL.id, progress=None)
+            for model_id in fetched:
+                self.downloads.pop(model_id, None)
+        for model_id in fetched:
+            self.emit("download", id=model_id, progress=None)
         self.emit("models", models=self.model_list())
         self.emit("status", **self.status())
 
@@ -868,6 +875,11 @@ class Controller:
 
     def shutdown(self) -> None:
         self.closing = True  # notes need the language model, which stops below; api_notes catches up later
+        while True:  # a meeting starting or saving (Stop, then Quit at once) finishes first
+            with self.lock:
+                if not (self.starting or self.stopping):
+                    break
+            time.sleep(0.1)
         if self.session:
             self.api_stop()
         with self.lock:
