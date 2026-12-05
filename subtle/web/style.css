@@ -91,7 +91,7 @@ main { position: relative; min-width: 0; height: 100%; overflow: hidden; }
 .toolbar select { width: 168px; }
 .field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .field > span { font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .5px; padding-left: 2px; }
-select, input[type=text], input[type=number], textarea {
+select, input[type=text], input[type=password], input[type=number], textarea {
   height: 32px; max-width: 230px; padding: 0 28px 0 10px; border-radius: 8px;
   border: 1px solid var(--line); background: var(--panel); color: var(--text); outline: none;
   transition: border-color .15s, background .15s; text-overflow: ellipsis;
@@ -181,6 +181,9 @@ option { background: var(--panel); }
 .term button:hover { color: var(--warn); }
 .terms input { width: 160px; padding-right: 10px; }
 .rule-add { display: inline-flex; align-items: center; gap: 6px; }
+.llm-field { display: inline-flex; align-items: center; gap: 6px; }
+.llm-field input { width: 230px; padding-right: 10px; }
+.row .what .err { color: var(--warn); }
 .rule-add input { width: 118px; }
 .hotkey { min-width: 150px; justify-content: center; font-family: "Cascadia Mono", Consolas, monospace; font-size: 12.5px; }
 .hotkey.listening { border-color: var(--accent); color: var(--accent); }

@@ -49,9 +49,9 @@ def model(monkeypatch):
     calls = []
 
     def use(*replies):
-        def complete(system, user, max_tokens=512, temperature=0.2, timeout=60, schema=None):
+        def complete(system, user, max_tokens=512, temperature=0.2, timeout=60, schema=None, effort="low"):
             calls.append(SimpleNamespace(system=system, user=user, max_tokens=max_tokens,
-                                         temperature=temperature, schema=schema))
+                                         temperature=temperature, schema=schema, effort=effort))
             reply = replies[min(len(calls), len(replies)) - 1]
             return reply(user) if callable(reply) else reply
         monkeypatch.setattr(llm, "complete", complete)
@@ -271,7 +271,7 @@ def test_notes_have_the_contract_shape(model):
                  questions=[{"line": 6, "text": "Is a new App Store review needed?"}]))
     got = notes.generate(MEETING, "ru")
     assert list(got) == ["version", "lang", "summary", "decisions", "mine", "theirs", "questions", "model", "created"]
-    assert got["version"] == 1 and got["lang"] == "ru" and got["model"] == "gemma-4-E4B-it"
+    assert got["version"] == 1 and got["lang"] == "ru" and got["model"] == "Gemma 4 E4B"
     assert got["summary"] == "We moved the release."
     assert got["decisions"] == [{"text": "Release moves to January 22", "at": 25.0}]
     assert got["mine"] == [{"text": "Review the payment fix", "at": 20.0, "due": "today"}]
@@ -357,12 +357,19 @@ def test_markdown_lists_what_there_is():
     md = notes.markdown({"summary": "We moved the release.", "decisions": [{"text": "Ship on the 22nd", "at": 812.4}],
                          "mine": [{"text": "Review the fix", "at": 61.0, "due": "today"}],
                          "theirs": [{"text": "Send results", "who": "Speaker 2", "at": None, "due": None}],
-                         "questions": [], "created": "2026-12-02T21:00:00"}, "Subtle meeting 2026-12-02 20:00:00")
+                         "questions": [], "model": "claude-opus-5-5 · Anthropic", "created": "2026-12-02T21:00:00"},
+                        "Subtle meeting 2026-12-02 20:00:00")
     assert md == ("# Notes: Subtle meeting 2026-12-02 20:00:00\n\nWe moved the release.\n\n"
                   "## Decisions\n\n- [13:32] Ship on the 22nd\n\n"
                   "## My promises\n\n- [01:01] Review the fix (due: today)\n\n"
                   "## Their promises\n\n- Speaker 2: Send results\n\n"
-                  "_Gemma 4 E4B, 2026-12-02 21:00:00_\n")
+                  "_claude-opus-5-5 · Anthropic, 2026-12-02 21:00:00_\n")
+
+
+def test_notes_made_before_the_model_name_was_kept_name_it_all_the_same():
+    md = notes.markdown({"summary": "", "decisions": [], "mine": [], "theirs": [], "questions": [],
+                         "model": llm.MODEL.id, "created": "2026-12-02T21:00:00"}, "Meeting")
+    assert md.endswith(f"_{llm.MODEL.name}, 2026-12-02 21:00:00_\n")
 
 
 def test_a_schema_reaches_the_server_and_nothing_else_changes(monkeypatch):

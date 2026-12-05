@@ -9,7 +9,7 @@ const S = {
   settings: {}, status: {}, devices: {}, models: [], languages: { speech: {}, target: {} },
   lines: [], partials: {}, sessions: [], dictation: [], downloads: {},
   file: { lines: [], name: "", stage: "", progress: 0, running: false },
-  translatorModel: "", platform: "", error: "", folder: "",
+  providers: [], llmTest: null, platform: "", error: "", folder: "",
 };
 
 async function api(name, args = {}) {
@@ -196,7 +196,8 @@ const RENDER = {
       : st.models === "loading" ? ["busy", st.loading || "Loading models…"]
       : st.models === "idle" ? ["", "Models unloaded"] : ["bad", "Models: " + String(st.models).replace(/^error: /, "")];
     const llm = S.models.find((m) => m.role === "llm"), fetching = llm && S.downloads[llm.id];
-    const tr = fetching != null ? ["busy", `Downloading ${llm.name}… ${Math.round(fetching * 100)}%`]
+    const tr = st.llm_api ? (st.translator === "ready" ? ["ok", `Translator · ${st.llm_api}`] : ["bad", "Translator offline"])
+      : fetching != null ? ["busy", `Downloading ${llm.name}… ${Math.round(fetching * 100)}%`]
       : S.status.translator === "ready" ? (S.status.translator_cpu ? ["busy", "Translator on CPU, slower"] : ["ok", "Translator ready"])
       : S.status.translator === "loading" ? ["busy", "Translator loading…"]
       : S.status.translator === "idle" ? ["", "Translator unloaded"] : ["bad", "Translator offline"];
@@ -209,7 +210,7 @@ const RENDER = {
     const final = S.models.find((m) => m.id === S.settings.final_model);
     const bits = [];
     if (final) bits.push(`<span>Final pass: ${esc(final.name)}</span>`);
-    if (S.translatorModel && S.settings.target_language) bits.push(`<span>Translator: ${esc(S.translatorModel)}</span>`);
+    if (st.llm && S.settings.target_language) bits.push(`<span>Translator: ${esc(st.llm)}</span>`);
     if (S.folder) bits.push(`<span>Saved to ${esc(S.folder)}</span>`);
     if (S.error) bits.push(`<span class="err">${esc(S.error)}</span>`);
     $("#statusbar").innerHTML = bits.join("");
@@ -258,7 +259,8 @@ const RENDER = {
     $("#model-list").innerHTML =
       `${head}<div class="section">Live preview</div>${S.models.filter((m) => m.role === "live").map(row).join("")}` +
       `<div class="section">Final pass</div>${S.models.filter((m) => m.role === "final").map(row).join("")}` +
-      `<div class="section">Language model</div>${S.models.filter((m) => m.role === "llm").map(row).join("")}`;
+      `<div class="section">Language model${S.settings.llm_provider && S.settings.llm_provider !== "local" ? " · not used while Settings › Language model is an API" : ""}</div>` +
+      S.models.filter((m) => m.role === "llm").map(row).join("");
   },
 
   history() {
@@ -319,16 +321,16 @@ const RENDER = {
       <span class="rule-add"><input type="text" id="rule-from" placeholder="Heard as"><span class="dim">→</span><input type="text" id="rule-to" placeholder="Write as">
       <button class="btn small" data-action="add-rule">Add</button></span></div>`;
     const key = (k) => `<button class="btn hotkey" data-hotkey="${k}">${esc(prettyKey(s[k]))}</button>`;
-    const translator = S.status.translator === "ready" ? `${esc(S.translatorModel)} · ready${S.status.translator_cpu ? " on the CPU (the GPU could not load it), slower" : ""}` : S.status.translator === "loading" ? "loading…"
-      : S.status.translator === "idle" ? `${esc(S.translatorModel)} · unloaded, starts when a meeting translates, a dictation is polished or notes are written` : esc(S.status.translator);
+    const translator = S.status.translator === "ready" ? `${esc(S.status.llm)} · ready${S.status.translator_cpu ? " on the CPU (the GPU could not load it), slower" : ""}` : S.status.translator === "loading" ? "loading…"
+      : S.status.translator === "idle" ? `${esc(S.status.llm)} · unloaded, starts when a meeting translates, a dictation is polished or notes are written` : esc(S.status.translator);
     $("#settings-page").innerHTML = `
       <h1>Settings</h1>
       <h2>Translation</h2><div class="group">
         ${row("Meetings and files", "Language the transcript is translated into.", select("target_language", [["", "Off"], ...byName(S.languages.target)]))}
         ${row("Dictation", "Dictated text is typed in this language.", select("dictation_target", [["", "As spoken"], ...byName(S.languages.target)]))}
         ${row("Dictation style", "Polished: the language model fixes grammar and drops fillers and false starts as it translates. Word for word: only the fillers go.", select("dictation_style", STYLES))}
-        ${row("Translator", translator, `<button class="btn small" data-action="retry-translator"><svg><use href="#i-refresh"/></svg>Retry</button>`)}
       </div>
+      <h2>Language model</h2><div class="group">${llmRows(row, select, translator)}</div>
       <h2>Final pass</h2><div class="group">
         ${row("Vocabulary", "Names and terms the final model should prefer: products, services, people.", terms)}
         ${row("Corrections", "Phrases fixed in every final line and dictation, in any case. Click a line of a transcript to correct it and Subtle offers one.", corrections)}
@@ -356,7 +358,7 @@ const RENDER = {
       </div>` : ""}
       <h2>History</h2><div class="group">
         ${row("Keep recordings", "Older recordings (meetings and files) beyond this are deleted after each new one.", select("keep_sessions", [[0, "All"], [5, "Last 5"], [10, "Last 10"], [20, "Last 20"], [50, "Last 50"]]))}
-        ${row("Keep dictations", "What you dictate, word for word and as typed, with its audio and timings, stays on this computer. Claude never sees it.", toggle("keep_dictations"))}
+        ${row("Keep dictations", "What you dictate, word for word and as typed, with its audio and timings, is kept on this computer. Claude’s access to meetings does not include it.", toggle("keep_dictations"))}
       </div>
       <h2>Claude</h2><div class="group">
         ${row("Let Claude read meetings", "Claude Desktop and Claude Code can list, search and read your meetings and their notes, read-only, through Subtle’s MCP server. Recordings hidden from Claude stay out.", toggle("claude_access"))}
@@ -365,6 +367,32 @@ const RENDER = {
       </div>`;
   },
 };
+
+// Settings › Language model: Gemma on this computer, or an API with the user's own key (subtle/cloud.py).
+function llmRows(row, select, translator) {
+  const s = S.settings, id = s.llm_provider || "local";
+  const gemma = S.models.find((m) => m.role === "llm")?.name || "Gemma";
+  const runsOn = row("Runs on", "Translation, polished dictation and meeting notes. On this computer nothing leaves it. With an API key, the text of each request (a line, a dictation, a transcript) goes to that provider and is billed to your key; the audio never does.",
+    select("llm_provider", [["local", `This computer (${gemma})`], ...S.providers.map((p) => [p.id, p.name])]));
+  if (id === "local") return runsOn + row("Status", translator, `<button class="btn small" data-action="retry-translator"><svg><use href="#i-refresh"/></svg>Retry</button>`);
+  const p = S.providers.find((x) => x.id === id) || { name: id, url: "", model: "" };
+  const saved = id in (s.llm_keys || {}), hint = s.llm_keys?.[id], model = s.llm_models?.[id] || p.model, t = S.llmTest;
+  const where = `It is kept in <code>api_keys.json</code> in Subtle’s data folder and sent only to ${p.url ? esc(p.name) : "that server"}.`;
+  const tested = t === "testing" ? "Testing…"
+    : t?.error ? `<span class="err">${esc(t.error)}</span>`
+    : t ? `It works: “${esc(t.reply)}” in ${t.seconds} s.${t.models.length ? ` ${t.models.length} models to choose from.` : ""}`
+    : S.status.translator !== "ready" ? `<span class="err">${esc(S.status.translator)}</span>`
+    : "Lists the models your key can use and translates one sentence, timed.";
+  return runsOn
+    + (p.url ? "" : row("Address", "The API’s base URL, the part before <code>/chat/completions</code>: <code>http://localhost:11434/v1</code> for Ollama.",
+      `<span class="llm-field"><input type="text" id="llm-url" value="${esc(s.llm_url)}" placeholder="https://…/v1" spellcheck="false"></span>`))
+    + row("API key", saved ? `Saved${hint ? `, ends in ${esc(hint)}` : ""}. ${where}` : `${p.url ? `Paste your ${esc(p.name)} key.` : "Paste the server’s key, if it needs one."} ${where}`,
+      `<span class="llm-field"><input type="password" id="llm-key" placeholder="${saved ? "Replace the key" : "Paste the key"}" autocomplete="off" spellcheck="false">${saved ? `<button class="btn small danger" data-action="llm-forget">Remove</button>` : ""}</span>`)
+    + row("Model", p.model ? `${esc(p.name)}’s default is <code>${esc(p.model)}</code>. A smaller model translates sooner.` : "Test lists the models your key can use.",
+      `<span class="llm-field"><input type="text" id="llm-model" list="llm-models" value="${esc(model)}" placeholder="Model name" spellcheck="false"></span>
+       <datalist id="llm-models">${(t?.models || []).map((m) => `<option value="${esc(m)}">`).join("")}</datalist>`)
+    + row("Test", tested, `<button class="btn small" data-action="llm-test" ${t === "testing" ? "disabled" : ""}>Test</button>`);
+}
 
 // The installed app's updater (app/src/update.rs), as its shell reports it.
 function updateText(u) {
@@ -428,7 +456,11 @@ function recordHotkey(button) {
 /* ---------------- events from the app ---------------- */
 
 const ON = {
-  status(e) { S.status = { ...e }; delete S.status.type; mark("status"); },
+  status(e) {
+    S.status = { ...e }; delete S.status.type; mark("status");
+    // The page shows the language model's state too: redrawn unless a field on it is in use.
+    if (S.view === "settings" && !capturing && !document.activeElement?.matches("#settings-page input, #settings-page select")) mark("settings");
+  },
   devices(e) { S.devices = e; mark("toolbar"); },
   settings(e) { delete e.type; S.settings = e; mark("toolbar", "settings", "models", "dictation", "fileOptions", "status"); },
   models(e) { S.models = e.models; mark("models", "status"); },
@@ -503,7 +535,7 @@ async function load() {
   const st = await api("state");
   Object.assign(S, {
     settings: st.settings, status: st.status, devices: st.devices, models: st.models, languages: st.languages,
-    lines: st.lines, partials: st.partials, sessions: st.sessions, dictation: st.dictations, update: st.update, translatorModel: st.translator_model, platform: st.platform, claude: st.claude,
+    lines: st.lines, partials: st.partials, sessions: st.sessions, dictation: st.dictations, update: st.update, providers: st.llm_providers, platform: st.platform, claude: st.claude,
   });
   mark("nav", "status", "toolbar", "feed", "models", "history", "dictation", "fileOptions", "files", "settings");
 }
@@ -593,8 +625,29 @@ $("#settings-page").addEventListener("click", attempt(async (e) => {
   if (hk) recordHotkey(hk);
   if (go) { S.view = go.dataset.goto; mark("nav"); }
   if (act?.dataset.action === "retry-translator") await api("retry_translator");
+  if (act?.dataset.action === "llm-forget") await api("llm_key", { provider: S.settings.llm_provider, key: null });
+  if (act?.dataset.action === "llm-test") {
+    S.llmTest = "testing"; mark("settings");
+    try {
+      await llmSaving;  // a key pasted just before: clicking Test saved it on the way
+      S.llmTest = await api("llm_test");
+    } catch (err) { S.llmTest = { error: err.message, models: [] }; }
+    mark("settings");
+  }
   if (act?.dataset.action === "check-updates") await api("check_updates");
 }));
+// Settings › Language model. A field saves when it loses focus, which a click on Test does
+// first: Test waits for that save (llmSaving) instead of trying the old key.
+let llmSaving = Promise.resolve();
+$("#settings-page").addEventListener("change", (e) => {
+  const id = S.settings.llm_provider, value = e.target.value.trim(), field = e.target.id;
+  if (!["llm-key", "llm-model", "llm-url"].includes(field) && e.target.dataset.set !== "llm_provider") return;
+  S.llmTest = null;  // a result for what was there before
+  const save = field === "llm-key" ? (value ? api("llm_key", { provider: id, key: value }) : null)
+    : field === "llm-model" ? api("settings", { changes: { llm_models: { ...S.settings.llm_models, [id]: value } } })
+    : field === "llm-url" ? api("settings", { changes: { llm_url: value } }) : null;
+  if (save) llmSaving = Promise.all([llmSaving, save.catch((err) => toast(err.message, true))]);
+});
 $("#settings-page").addEventListener("change", (e) => {
   const key = e.target.dataset.set;
   if (!key) return;

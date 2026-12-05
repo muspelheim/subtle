@@ -20,6 +20,10 @@ DEFAULTS = {
     "dictation_overlay": True,   # the on-screen pill while listening and working
     "dictation_style": "polish",  # "polish": the language model tidies it up (and translates); "exact": as said
     "keep_dictations": True,     # the history: what was said and typed, timings, audio (dictation.py)
+    # Language model: translation, polished dictation, notes
+    "llm_provider": "local",     # "local": Gemma on this computer (llm.py); else an API (cloud.PROVIDERS)
+    "llm_models": {},            # provider -> model; none: the provider's default. Keys: cloud.py, never here
+    "llm_url": "",               # the "custom" provider's base URL
     # Models
     "final_model": models.DEFAULT_FINAL,
     "vocabulary": [],

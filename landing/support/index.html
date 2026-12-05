@@ -93,14 +93,14 @@
       <p>Subtle runs its models on the graphics card through Vulkan, and on the processor when there is no card. The sidebar says where they run:</p>
       <ul>
         <li><strong>Models · Vulkan</strong> or <strong>Models · CPU</strong> for speech recognition;</li>
-        <li><strong>Translator ready</strong>, or <strong>Translator on CPU, slower</strong>, for the language model. It moves to the processor when the card has no room left for it, and Settings › Translation says so.</li>
+        <li><strong>Translator ready</strong>, or <strong>Translator on CPU, slower</strong>, for the language model. It moves to the processor when the card has no room left for it, and Settings › Language model says so. With an API key it reads <strong>Translator · Anthropic</strong> (or your provider) instead.</li>
       </ul>
       <p>Each dictation on the Dictation page lists how long each step took, and adds “speech model on the CPU” or “language model on the CPU” when that model ran entirely on the processor.</p>
       <ul>
         <li><strong>Suddenly slow?</strong> When a game, a browser or the Windows desktop after a game holds the video memory, Windows keeps part of the language model in ordinary memory and it gets 5–7 times slower. Close what holds the memory, or restart Windows.</li>
-        <li><strong>Translator offline?</strong> Settings › Translation › Translator › Retry starts the language model again.</li>
+        <li><strong>Translator offline?</strong> Settings › Language model › Retry starts the language model again. With an API key there, press Test: it says what the provider answered.</li>
         <li><strong>Want the memory back sooner, or never freed?</strong> Settings › GPU memory › Unload models: after 5 minutes unused by default, or after 15 minutes, an hour, or never.</li>
-        <li><strong>No graphics card?</strong> Choose Word for word with no translation for dictation: it needs no language model, and the text arrives in about a second.</li>
+        <li><strong>No graphics card?</strong> Choose Word for word with no translation for dictation: it needs no language model, and the text arrives in about a second. Or give translation, polishing and notes to an API with your own key, in Settings › Language model.</li>
       </ul>
 
       <h2 id="hotkeys">Hotkeys and full-screen apps</h2>

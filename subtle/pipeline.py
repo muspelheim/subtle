@@ -195,14 +195,21 @@ class LiveSession:
         except Exception:
             self.source.stop()
             raise
-        if self.target:
+        self.translate()
+        self.diarizer.start()
+        self.asr.start()
+        threading.Thread(target=self._settle, name="joiner", daemon=True).start()
+
+    def translate(self) -> bool:
+        """Translate the sentences from now on, if there is a target and no translator:
+        at the start, or after one was dropped (its language model failed) when another
+        can answer. Whether it does now."""
+        if self.target and self.translator is None:
             self.translator = Translator(
                 self.target, lambda i, t, e: self.on_event("translation", i, t, e), self.vocabulary,
                 self.translator_ready,
             )
-        self.diarizer.start()
-        self.asr.start()
-        threading.Thread(target=self._settle, name="joiner", daemon=True).start()
+        return self.translator is not None
 
     def stop(self) -> None:
         self.source.stop()

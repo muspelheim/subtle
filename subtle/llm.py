@@ -6,6 +6,9 @@ Windows it sits in a job object, so it dies with Subtle however Subtle ends, a
 native crash included. llama.cpp
 and the model are downloaded on first use, pinned and checked by SHA-256 like
 the speech models. Anything that needs a general instruct model asks `complete()`.
+
+Unless the user chose an API they hold a key for (cloud.py, `use()`): then every
+request goes there, and the local server is neither downloaded nor started.
 """
 
 from __future__ import annotations
@@ -24,7 +27,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from . import models as catalog
+from . import cloud, models as catalog
 
 BUILD = "b12774"  # the build llama.cpp's v1.1.0 release points to
 RUNTIME = catalog.Spec(
@@ -153,12 +156,53 @@ def _tie_to_us(proc: subprocess.Popen) -> None:
         raise
 
 
-_changed = threading.Condition()  # guards the four below, notified when _state changes
+_changed = threading.Condition()  # guards the six below, notified when _state changes
 _state = "stopped"                # stopped | downloading | starting | ready
 _server: Server | None = None
 _stops = 0                        # stop() calls so far: a start that sees it change gives up
 _fetched = ""                     # while downloading: which file, how far ("Gemma 4 E4B, 40%")
+_remote: cloud.Provider | None = None  # the API that answers instead, if the user chose one
+_failure: str | None = None       # why that API could not answer last time; None once it does
 _starting = threading.Lock()      # one start at a time
+
+
+def use(provider: cloud.Provider | None) -> None:
+    """Send every request to `provider`, an API the user holds a key for, or to
+    the local model (None). An API taking over stops the local server: its memory
+    is free for the speech models."""
+    global _remote, _failure
+    with _changed:
+        _remote, _failure = provider, None
+        _changed.notify_all()
+    if provider is not None:
+        stop()
+
+
+def remote() -> cloud.Provider | None:
+    with _changed:
+        return _remote
+
+
+def failure() -> str | None:
+    """Why the API in use could not answer its last request (a refused key, no quota,
+    offline); None while it answers, and for the local model."""
+    with _changed:
+        return _failure
+
+
+def _answered(provider: cloud.Provider, failure: str | None) -> None:
+    global _failure
+    with _changed:
+        if _remote is provider:  # not one chosen since
+            _failure = failure
+
+
+def name() -> str:
+    """The model that answers, as the user knows it: "Gemma 4 E4B", "claude-opus-5-5 · Anthropic"."""
+    provider = remote()
+    if provider is None:
+        return MODEL.name
+    return f"{provider.model} · {provider.name}" if provider.model else provider.name
 
 
 def _exe() -> Path:
@@ -204,9 +248,11 @@ def _unpack(folder: Path, progress) -> None:
 
 def start(progress=lambda spec, done, total: None) -> None:
     """Download what is missing, start the server and wait until it answers.
-    Returns at once if it runs already. Raises Unavailable if stop() came
-    meanwhile, anything else if it could not start."""
+    Returns at once if it runs already, or an API answers instead. Raises
+    Unavailable if stop() came meanwhile, anything else if it could not start."""
     global _state, _server, _fetched
+    if remote() is not None:
+        return
     with _starting:
         with _changed:
             if _state == "ready" and _server.proc.poll() is None:
@@ -278,7 +324,7 @@ def _serve(stops: int, exe: Path, model: Path, cpu: str | None = None) -> None:
 
 
 def stop() -> None:
-    """Stop the server, or the start under way. Safe to call any time."""
+    """Stop the local server, or the start under way (an API in use stays). Safe to call any time."""
     global _state, _server, _stops
     with _changed:
         server, _server, _state = _server, None, "stopped"
@@ -289,8 +335,9 @@ def stop() -> None:
 
 
 def running() -> bool:
+    """complete() answers now: an API is chosen, or the local server is up."""
     with _changed:
-        return _state == "ready" and _server.proc.poll() is None
+        return _remote is not None or (_state == "ready" and _server.proc.poll() is None)
 
 
 def on_cpu() -> str | None:
@@ -300,12 +347,28 @@ def on_cpu() -> str | None:
 
 
 def complete(system: str, user: str, max_tokens: int = 512, temperature: float = 0.2,
-             timeout: float = 60, schema: dict | None = None) -> str:
+             timeout: float = 60, schema: dict | None = None, effort: str | None = "low") -> str:
     """The model's answer to `user` under the instructions in `system` (which may
     be empty). With a JSON `schema` the answer is JSON shaped by it (llama.cpp
     turns it into a grammar; output cut at `max_tokens` is still cut). Waits up
     to `timeout` for a server that is still starting; raises Unavailable when
-    none is running, or while it downloads: that takes minutes on a slow link."""
+    none is running, or while it downloads: that takes minutes on a slow link.
+
+    An API (use()) takes neither `max_tokens` nor `temperature`: its models may
+    think first, which no cap sized to the answer leaves room for, and reasoning
+    models reject a temperature. It takes `effort` instead: how hard such a model
+    thinks ("low" for a sentence, "medium" for notes; None: the model's default).
+    Unavailable when the API cannot answer at all (no key, refused, offline)."""
+    with _changed:
+        provider = _remote
+    if provider is not None:
+        try:
+            answer = cloud.ask(provider, system, user, schema, effort, timeout)
+        except cloud.Unreachable as e:
+            _answered(provider, str(e))
+            raise Unavailable(str(e)) from None
+        _answered(provider, None)
+        return answer
     with _changed:
         if _state == "downloading":
             raise Unavailable(f"Downloading the language model ({_fetched})" if _fetched

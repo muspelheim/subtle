@@ -16,7 +16,7 @@ from difflib import SequenceMatcher
 from functools import partial
 from pathlib import Path
 
-from . import asr, dictation, languages, llm, mcp, models as catalog, notes, rules, store, system, translate
+from . import asr, cloud, dictation, languages, llm, mcp, models as catalog, notes, rules, store, system, translate
 from .pipeline import LiveSession
 from .record import Recorder, markdown
 from .settings import Settings
@@ -43,6 +43,7 @@ class Controller:
         self.downloads: dict[str, float] = {}
         self.session: LiveSession | None = None
         self.translating = False           # the running meeting has a translator
+        self.translation_failed = False    # its last line came back with an error
         self.starting = False
         self.stopping = False              # a meeting is saving its last stretches
         self.session_started = 0.0
@@ -63,6 +64,7 @@ class Controller:
         self.notes_job: threading.Thread | None = None
         self.closing = False               # quitting: no new notes, the language model goes
         self.unload_timer: threading.Timer | None = None
+        llm.use(self._chosen_llm())        # the local model, or an API the user holds a key for
 
     # ---- plumbing ----------------------------------------------------------
 
@@ -136,7 +138,7 @@ class Controller:
             self.emit("download", id=model_id, progress=None)
         self.emit("models", models=self.model_list())
         self.emit("status", **self.status())
-        if not llm.downloaded():
+        if llm.remote() is None and not llm.downloaded():  # an API needs none of it
             self._fetch_llm()
 
     def _fetch_llm(self) -> None:
@@ -248,7 +250,10 @@ class Controller:
 
     def status(self) -> dict:
         translator = self.translator
-        if translator == "ready" and not llm.running():  # the server died under us
+        api = llm.remote()
+        if api is not None:  # nothing to load: it answers, or says why not
+            translator = api.problem() or llm.failure() or "ready"
+        elif translator == "ready" and not llm.running():  # the server died under us
             translator = "error: the language model stopped, press Retry"
         with self.lock:
             loading = self.models.loading()
@@ -264,6 +269,8 @@ class Controller:
                 "loading": self.downloading or (f"Loading {', '.join(loading)}…" if loading else None),
                 "translator": translator,
                 "translator_cpu": llm.on_cpu() is not None,  # running, but on the CPU: slower
+                "llm": llm.name(),
+                "llm_api": api.name if api else None,  # the provider, when an API answers
                 "recording": self.session is not None or self.stopping,
                 "stopping": self.stopping,
                 "started": self.session_started if self.session else None,
@@ -471,8 +478,9 @@ class Controller:
             else:
                 event = {"message": a[0]}
         self.emit(kind, **event)
-        if kind == "translation" and a[2] and not llm.running():
-            self.emit("status", **self.status())  # show that translation is down, not just this line
+        if kind == "translation" and (a[2] or self.translation_failed):
+            self.translation_failed = bool(a[2])
+            self.emit("status", **self.status())  # show that translation is down (or back), not just this line
 
     def _patch_line(self, line_id: int, **fields) -> None:
         for line in reversed(self.lines):
@@ -491,12 +499,13 @@ class Controller:
         with self.lock:
             lines, partials = list(self.lines), dict(self.partials)
         return {
-            "settings": self.settings.snapshot(),
+            "settings": self.public_settings(),
             "status": self.status(),
             "devices": self.device_state(),
             "models": self.model_list(),
             "languages": {"speech": languages.SPEECH, "target": languages.TARGET},
-            "translator_model": llm.MODEL.name,
+            "llm_providers": [{"id": k, "name": p.name, "url": p.url, "model": p.model}
+                              for k, p in cloud.PROVIDERS.items()],
             "lines": lines,
             "partials": partials,
             "sessions": self.session_list(),
@@ -506,8 +515,14 @@ class Controller:
             "claude": mcp.setup(),  # Settings › Claude
         }
 
+    def public_settings(self) -> dict:
+        """The settings as the window sees them: with what it may show of the API keys."""
+        return {**self.settings.snapshot(), "llm_keys": cloud.hints()}
+
     def api_settings(self, changes: dict) -> dict:
         changed = self.settings.update(changes)
+        if changed.keys() & {"llm_provider", "llm_models", "llm_url"}:
+            self._switch_llm()
         if "final_model" in changed:
             self._switch_final()
         if "unload_after_min" in changed:
@@ -516,8 +531,66 @@ class Controller:
             self.window.on_top = bool(changed["on_top"])
         if "autostart" in changed:
             self.set_autostart(bool(changed["autostart"]))
-        self.emit("settings", **self.settings.snapshot())
-        return self.settings.snapshot()
+        self.emit("settings", **self.public_settings())
+        return self.public_settings()
+
+    # ---- the language model: on this computer, or an API --------------------------
+
+    def _chosen_llm(self) -> cloud.Provider | None:
+        s = self.settings.snapshot()
+        return cloud.provider(s["llm_provider"], s["llm_models"], s["llm_url"])
+
+    def _switch_llm(self) -> None:
+        """Use what the settings choose now. Back on the local model, it is fetched
+        (if missing) and started for a meeting that translates; until it runs, that
+        meeting's lines say why they are not translated."""
+        was = llm.remote()
+        chosen = self._chosen_llm()
+        llm.use(chosen)
+        if chosen is not None:
+            with self.lock:  # a meeting whose translation the local model dropped is translated again
+                if self.session is not None and self.session.translate():
+                    self.translating = True
+        elif was is not None:
+            with self.lock:
+                self.translator = "idle"
+                translating = self.translating
+            if translating:
+                threading.Thread(target=self._prepare_translator, daemon=True).start()
+            elif not llm.downloaded():
+                threading.Thread(target=self._fetch_llm, daemon=True).start()
+        self.emit("status", **self.status())
+
+    def api_llm_key(self, provider: str, key: str | None) -> dict:
+        """Keep (or, empty, forget) the API key for `provider`. It is never sent back."""
+        cloud.set_key(provider, key)
+        self._switch_llm()
+        self.emit("settings", **self.public_settings())
+        return self.public_settings()
+
+    def api_llm_test(self) -> dict:
+        """Try the chosen API: the models its key can use (to pick one from), and one
+        short translation, timed. `error`: why it would not answer."""
+        api = llm.remote()
+        if api is None:
+            raise RuntimeError("Choose an API first")
+        result = {"models": [], "reply": None, "seconds": None, "error": None}
+        if not api.url or not (api.key or api.id == "custom"):
+            return {**result, "error": api.problem()}  # nothing to try with
+        try:
+            result["models"] = cloud.models(api)
+        except Exception as e:  # a server may list none: the translation below tells
+            result["error"] = str(e)
+        if not api.model:
+            return {**result, "error": result["error"] or api.problem()}
+        start = time.monotonic()
+        try:
+            result["reply"] = translate.translate("Good morning, everyone. Shall we start?", "en-US", "de", timeout=60)
+            result.update(seconds=round(time.monotonic() - start, 2), error=None)
+        except Exception as e:
+            result["error"] = str(e)
+        self.emit("status", **self.status())  # it answers now, or why not
+        return result
 
     def api_retry_translator(self) -> dict:
         def restart():

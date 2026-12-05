@@ -260,7 +260,9 @@ class Dictation:
             start = time.monotonic()
             self.controller.prepare_llm()
             timings["start_llm"] = _since(start)
-        if llm.running():
+        if llm.remote() is not None:
+            timings["llm_device"] = "api"
+        elif llm.running():
             timings["llm_device"] = "cpu" if llm.on_cpu() else "gpu"
 
     def _step(self, step: str) -> None:

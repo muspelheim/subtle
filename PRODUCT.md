@@ -48,7 +48,7 @@ Business model: the base app is free and advanced features are sold as Pro. The 
 
 Four claims, all confirmed by the owner as what Subtle stands on against Otter, Granola, Handy and Wispr Flow:
 
-1. **Strictly local.** Speech recognition, translation, polishing and notes all run on the user's machine. There is no account, no cloud LLM, and audio never leaves the computer.
+1. **Local by default.** Speech recognition always runs on the user's machine, and so do translation, polishing and notes unless the user brings their own API key (below). There is no account, no Subtle cloud service, and audio never leaves the computer.
 2. **Your own speech, translated.** Speak your language and English arrives, polished, in any app.
 3. **Claude reads your meetings.**
    - Claude Desktop and Claude Code get read-only MCP access to meetings, and the user can hide a meeting from it.
@@ -87,7 +87,9 @@ Four claims, all confirmed by the owner as what Subtle stands on against Otter, 
 
 Gemma 4 E4B in llama.cpp does translation, polishing and notes.
 
-**Storage.** Data lives in `subtle.db`, with a session folder per meeting holding `audio.wav`, the transcript and `notes.md`. The data folder is `%LOCALAPPDATA%\io.github.muspelheim.subtle`.
+**Bring your own key.** In Settings › Language model the user can hand translation, polishing and notes to an API with their own key instead of Gemma (`subtle/cloud.py`): Anthropic's Messages API, or any OpenAI-compatible API (OpenAI, Google Gemini, OpenRouter, or a server at an address the user gives, such as Ollama). Then the text of each request goes to that provider, billed to the user's key; audio never does, and Gemma is neither downloaded nor loaded. Keys live in `api_keys.json` in the data folder and never reach the window. The owner decided this on 5 December 2026.
+
+**Storage.** Data lives in `subtle.db`, with a session folder per meeting holding `audio.wav`, the transcript and `notes.md`. API keys, if any, are in `api_keys.json`. The data folder is `%LOCALAPPDATA%\io.github.muspelheim.subtle`.
 
 **Terminology used in the product:**
 
@@ -111,13 +113,14 @@ Gemma 4 E4B in llama.cpp does translation, polishing and notes.
 - UI work should keep strings translatable and layouts tolerant of longer languages.
 
 **Hard constraints:**
-- no cloud LLM or cloud speech API, ever;
+- no cloud speech API, ever;
+- no cloud LLM except the user's own API key (BYOK), opt-in, with the local model the default;
 - every licence must allow commercial distribution;
 - third-party notices for pynput (LGPL) and PyAV/FFmpeg are still owed.
 - the FFmpeg that PyAV bundles (`av.libs`) links x264 and x265, which are GPL; Subtle only decodes audio, so a PyAV/FFmpeg build without them is owed. Until then the site goes out without its licences page, which waits in `docs/site-licenses/` (the owner's decision of 5 December 2026).
 
 **Undecided:**
-- the Pro feature set beyond the language coach;
+- the Pro feature set beyond the language coach, and whether BYOK is free or Pro;
 - prices;
 - the payment provider (the seller is in the EU, Poland);
 - code signing for Windows and macOS;
@@ -144,7 +147,7 @@ Gemma 4 E4B in llama.cpp does translation, polishing and notes.
 
 ## Product Principles
 
-1. **Nothing leaves the machine.** Every feature must work offline on the user's hardware. When a feature would need the cloud, Subtle does without it.
+1. **Nothing leaves the machine unless the user sends it.** Every feature must work offline on the user's hardware. The one way out is the user's own API key for the language model, opt-in, text only, and said plainly where it is set. Subtle runs no cloud service of its own.
 2. **The user's language in, the work language out.** Speech in any language becomes usable English (or the chosen target) where the user needs it. Translation and polish serve being understood, not literal fidelity.
 3. **Say what is happening and how long it takes.** The user sees:
    - each step: listening, recognizing, polishing, loading models;

@@ -1,10 +1,10 @@
-"""After-call notes by the local language model: a summary, decisions, promises
+"""After-call notes by the language model (llm.py): a summary, decisions, promises
 (mine and theirs) and open questions, each tied to the time it was said.
 
 The transcript goes to the model as numbered lines ("[12] Speaker 2: text") and
 it answers JSON shaped by SCHEMA, citing a line for every item; the line gives
 the item's time in audio.wav, so a time is always a real sentence's. A transcript
-too long for one request is split into parts that overlap a little, each told
+too long for one request (budget()) is split into parts that overlap a little, each told
 what the parts before it noted (the newest of it, if it is a lot); their items are
 merged and their summaries combined into one. Every request, the answer included,
 stays within REQUEST_TOKENS. What the model returns is checked against the transcript:
@@ -28,7 +28,7 @@ LISTS = ("decisions", "mine", "theirs", "questions")
 # which shares the server, has room. The transcript gets what the rest leaves, about
 # half an hour of busy talk: a part misses what the others said, so fewer, longer
 # parts note fewer wrong things.
-REQUEST_TOKENS = 12_000
+REQUEST_TOKENS = 12_000  # an API's models read far more at once: budget()
 ANSWER_TOKENS = 2000
 EARLIER_TOKENS = 1500   # the items of the parts before, at most
 COMBINE_TOKENS = 400    # the summary of the parts' summaries
@@ -40,7 +40,7 @@ MAX_ITEMS = 10          # per list and part: bounds the answer
 MAX_TEXT = 300          # characters of an item
 ACCEPTED_WITHIN = 3     # lines after a request in which my answer accepts it
 MIN_CHARS = 100         # less said than this makes no notes
-TIMEOUT = 300           # s per request: a cold start's first long prompt included
+TIMEOUT = 600           # s per request: a cold start's first long prompt, or an API's whole meeting
 
 SYSTEM = """You write the notes after a meeting, from its transcript made by speech recognition (expect misheard words; do not guess what they meant).
 Each line is "[number] speaker: text". "Me" is the user the notes are for; "Speaker 1" to "Speaker 4" are other people; "Unknown" can be anyone.
@@ -109,11 +109,18 @@ def tokens(text: str) -> int:
     return (len(text.encode()) + 2 * sum(c.isdigit() for c in text)) // BYTES_PER_TOKEN + 1
 
 
+def budget() -> int:
+    """Tokens a request may take, the answer included: REQUEST_TOKENS of the local
+    model, or what the API's models read at once (a long meeting in one request)."""
+    api = llm.remote()
+    return (api.notes_tokens if api else None) or REQUEST_TOKENS
+
+
 def room(system: str) -> int:
     """Tokens of transcript a request has room for: what the instructions, the
-    items of the parts before and the answer leave of REQUEST_TOKENS."""
+    items of the parts before and the answer leave of the budget()."""
     head = PART.format(n=999, total=999) + NO_ME + EARLIER + TRANSCRIPT  # the longest head there is
-    return REQUEST_TOKENS - ANSWER_TOKENS - EARLIER_TOKENS - tokens(system) - tokens(head)
+    return budget() - ANSWER_TOKENS - EARLIER_TOKENS - tokens(system) - tokens(head)
 
 
 def parts(numbered: list[str], budget: int) -> list[range]:
@@ -188,14 +195,14 @@ def generate(sentences: list[dict], target: str | None) -> dict:
         combine = COMBINE.replace("{lang}", languages.name(lang) or lang)
         # Each summary gets its share of the request ("Part n: " and the blank line
         # after it included): a very long meeting has many.
-        share = (REQUEST_TOKENS - COMBINE_TOKENS - tokens(combine)) // len(found) - tokens(f"Part {len(found)}: \n\n")
+        share = (budget() - COMBINE_TOKENS - tokens(combine)) // len(found) - tokens(f"Part {len(found)}: \n\n")
         summary = _text(llm.complete(
             combine, "\n\n".join(f"Part {n}: {_cut(f['summary'], share)}" for n, f in enumerate(found, 1)
                                  if f["summary"]),
-            max_tokens=COMBINE_TOKENS, timeout=TIMEOUT), 1500) or ""
+            max_tokens=COMBINE_TOKENS, timeout=TIMEOUT, effort="medium"), 1500) or ""
     return {"version": VERSION, "lang": lang, "summary": summary,
             **{key: _merge(f[key] for f in found) for key in LISTS},
-            "model": llm.MODEL.id, "created": datetime.now().isoformat(timespec="seconds")}
+            "model": llm.name(), "created": datetime.now().isoformat(timespec="seconds")}
 
 
 def _ask(system: str, user: str) -> dict:
@@ -203,7 +210,7 @@ def _ask(system: str, user: str) -> dict:
     ANSWER_TOKENS is invalid, and a warmer second try rarely runs as long."""
     for temperature in (0.2, 0.6):
         raw = parse(llm.complete(system, user, max_tokens=ANSWER_TOKENS, temperature=temperature,
-                                 timeout=TIMEOUT, schema=SCHEMA))
+                                 timeout=TIMEOUT, schema=SCHEMA, effort="medium"))
         if raw is not None:
             return raw
     raise RuntimeError("The language model gave no valid notes")
@@ -314,7 +321,8 @@ def markdown(notes: dict, title: str) -> str:
                 due = f" (due: {item['due']})" if item.get("due") else ""
                 out.append(f"- {when}{who}{item['text']}{due}")
             out.append("")
-    out.append(f"_{llm.MODEL.name}, {notes['created'].replace('T', ' ')}_")
+    model = llm.MODEL.name if notes["model"] == llm.MODEL.id else notes["model"]  # notes made before the name was kept
+    out.append(f"_{model}, {notes['created'].replace('T', ' ')}_")
     return "\n".join(out) + "\n"
 
 
