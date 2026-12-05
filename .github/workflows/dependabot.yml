@@ -1,0 +1,72 @@
+name: Dependabot
+
+# Checks Dependabot's pull requests and nothing else: no push or pull request
+# of the owner's starts a job here. On Linux, a Python update gets the core's
+# tests (without PyAudioWPatch, which is Windows only), a Rust update gets
+# `cargo check` of the shell, and an update of the actions this workflow uses
+# gets both. The build image gets no check here, and nothing checks Windows:
+# a release does. The owner reads the result and merges by hand. Started by
+# hand, it runs the checks alone, to show they still work.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependabot-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event.pull_request.user.login == 'dependabot[bot]'
+      && (startsWith(github.head_ref, 'dependabot/pip/')
+      || startsWith(github.head_ref, 'dependabot/github_actions/')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Dependencies, but PyAudioWPatch, which is Windows only
+        run: |
+          grep -iv '^pyaudiowpatch' requirements.txt > "$RUNNER_TEMP/requirements.txt"
+          pip install -r "$RUNNER_TEMP/requirements.txt" pytest
+      - run: pytest tests
+
+  rust:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event.pull_request.user.login == 'dependabot[bot]'
+      && (startsWith(github.head_ref, 'dependabot/cargo/')
+      || startsWith(github.head_ref, 'dependabot/github_actions/')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tauri's Linux libraries, as packaging/build.Dockerfile installs them
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+      # A pull request's cache could serve no later run, so only a run
+      # started by hand on main saves one, for the pull requests to restore.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: app
+          save-if: ${{ github.event_name == 'workflow_dispatch' }}
+      # The shell bundles the core from build/core/subtle-core, and Tauri's
+      # build script stops when that folder is missing.
+      - run: mkdir -p build/core/subtle-core
+      - run: cargo check --locked
+        working-directory: app

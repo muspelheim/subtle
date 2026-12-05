@@ -1,0 +1,58 @@
+# Weekly updates, minor and patch ones grouped into one pull request per
+# ecosystem, each version proposed only once it has been public for 7 days
+# (30 for a major one; security updates come at once).
+# .github/workflows/dependabot.yml checks the Python and Rust ones and the
+# actions on Linux; the owner merges. PyAudioWPatch comes on its own: it is
+# Windows only, so no Linux run installs it.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+      semver-minor-days: 7
+      semver-patch-days: 7
+    groups:
+      pip-minor-patch:
+        update-types: [minor, patch]
+        exclude-patterns: [PyAudioWPatch]
+
+  - package-ecosystem: cargo
+    directory: /app
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+      semver-minor-days: 7
+      semver-patch-days: 7
+    groups:
+      cargo-minor-patch:
+        update-types: [minor, patch]
+
+  # packaging/build.Dockerfile, the image the installers are built in.
+  - package-ecosystem: docker
+    directory: /packaging
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+      semver-minor-days: 7
+      semver-patch-days: 7
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+      semver-minor-days: 7
+      semver-patch-days: 7
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]
