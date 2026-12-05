@@ -3,13 +3,14 @@
 .appkin-by a{color:inherit;text-underline-offset:.2em}
 .appkin-by .ak-who{display:flex;align-items:center;gap:10px}
 .appkin-by .ak-who svg{flex:none}
-.appkin-by ul{display:flex;flex-wrap:wrap;gap:4px 24px;margin:0;padding:0;list-style:none}
-.appkin-by li a{display:inline-flex;align-items:baseline;gap:9px;min-height:36px;padding-block:6px;box-sizing:border-box;text-decoration:none}
+.appkin-by ul{display:flex;flex-wrap:wrap;gap:0 24px;margin:0;padding:0;list-style:none}
+.appkin-by li a{display:inline-flex;align-items:baseline;gap:9px;min-height:44px;padding-block:10px;box-sizing:border-box;text-decoration:none}
 .appkin-by li a:hover b{text-decoration:underline}
 .appkin-by li i{flex:none;align-self:flex-start;width:9px;height:15px;margin-top:calc((1.5em - 15px) / 2);background:var(--ak-ink);transform:skewX(-17deg)}
 .appkin-by li b{font-weight:600}
 .appkin-by small{color:var(--ak-muted);font-size:inherit}
-.appkin-by .ak-more{display:flex;flex-wrap:wrap;gap:4px 20px;color:var(--ak-muted);font-size:13px}
+.appkin-by .ak-more{display:flex;flex-wrap:wrap;gap:0 20px;color:var(--ak-muted);font-size:13px}
+.appkin-by .ak-more a{display:inline-flex;align-items:center;min-height:44px}
 .appkin-by .ak-formulio i{background:#a87cf3}
 .appkin-by .ak-hotseat i{background:#ff6b2c}
 .appkin-by .ak-subtle i{background:#d33e21}
