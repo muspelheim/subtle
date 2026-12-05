@@ -219,10 +219,13 @@ ol.steps b { display: block; color: var(--text); font-weight: 600; margin-bottom
 .foot .made { display: flex; align-items: center; gap: 12px; color: var(--text); }
 .foot .made svg { width: 24px; height: 24px; }
 .foot .who { color: var(--faint); max-width: 44em; }
-.foot ul { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 4px 0 0; padding: 0; list-style: none; }
-.foot ul a { color: var(--dim); text-decoration: none; }
-.foot ul a:hover { color: var(--text); text-decoration: underline; text-decoration-color: var(--signal-text); }
+.foot .wrap > ul { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 4px 0 0; padding: 0; list-style: none; }
+.foot .wrap > ul a { color: var(--dim); text-decoration: none; }
+.foot .wrap > ul a:hover { color: var(--text); text-decoration: underline; text-decoration-color: var(--signal-text); }
 .foot .copy { color: var(--faint); font-size: 14px; }
+/* the "by Appkin" block (assets/appkin-by.css, from appkin.dev; it has a list of its own, hence
+   .wrap > ul above) in the footer's colours; with --dim its fainter words read at 4.9:1 */
+.foot { --appkin-ink: var(--text); --appkin-muted: var(--dim); --appkin-line: var(--line); }
 
 /* ---------- 404 ---------- */
 .lost { padding: clamp(80px, 14vw, 160px) 0; }
