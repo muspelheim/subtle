@@ -60,12 +60,21 @@ echo "a wrong password should fail now, not after the build" >"$scratch/try"
 sign "$scratch" try >/dev/null 2>&1 || { rm -rf "$scratch"; fail "that password does not open $KEY"; }
 rm -rf "$scratch"
 
-# 2. The core, on Windows. The builds read nothing from stdin.
+# 2. The core, on Windows. The builds read nothing from stdin. Windows' programs by their
+# full paths: a shell started by systemd (a terminal under herdr) lacks the Windows PATH
+# WSL adds, but cmd.exe has it and knows where py.exe is.
 exec </dev/null
-temp="$(wslpath "$(cmd.exe /c 'echo %TEMP%' 2>/dev/null | tr -d '\r')")/subtle-release"
+cmd=/mnt/c/Windows/System32/cmd.exe
+windows() {  # a path cmd.exe prints, as WSL sees it
+  local path
+  path="$("$cmd" /c "$1" 2>/dev/null | head -n 1 | tr -d '\r')"
+  [[ -n "$path" ]] && wslpath "$path"
+}
+temp="$(windows 'echo %TEMP%')/subtle-release" || fail "$cmd does not answer: is WSL's interop on?"
+py="$(windows 'where py.exe')" || fail "no py.exe on Windows: install Python 3.12 with its py launcher"
 rm -rf "$temp" && mkdir -p "$temp"
 git archive HEAD subtle packaging requirements.txt | tar -x -C "$temp"
-(cd "$temp" && py.exe -3.12 packaging/build_core.py)
+(cd "$temp" && "$py" -3.12 packaging/build_core.py)
 
 # 3. The installer, from the commit too.
 src="$ROOT/build/release-src"
