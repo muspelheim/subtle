@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Licences · Subtle</title>
+<meta name="description" content="The open-source software and openly licensed models Subtle is built on, who made them, and their licences.">
+<link rel="canonical" href="https://subtle.appkin.dev/licenses/">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#181a1e">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Subtle">
+<meta property="og:title" content="Licences · Subtle">
+<meta property="og:description" content="The open-source software and openly licensed models Subtle is built on, and their licences.">
+<meta property="og:url" content="https://subtle.appkin.dev/licenses/">
+<meta property="og:image" content="https://subtle.appkin.dev/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Subtle: live captions, translation and dictation that stay on your PC. Beside the words, its window during a sample call, with English lines and their Spanish translations.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Subtle, home">
+      <svg viewBox="0 0 1024 1024" aria-hidden="true"><rect width="1024" height="1024" rx="280" fill="#d33e21"/><g fill="#fff"><rect x="288" y="400" width="80" height="224" rx="40"/><rect x="432" y="304" width="80" height="416" rx="40"/><rect x="576" y="240" width="80" height="544" rx="40"/><rect x="720" y="352" width="80" height="320" rx="40"/></g></svg>
+      Subtle
+    </a>
+    <nav aria-label="Site">
+      <a href="/#modes">Features</a>
+      <a href="/privacy/">Privacy</a>
+      <a href="/support/">Support</a>
+      <a class="btn primary small" href="/#download">Download</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="page">
+  <div class="wrap">
+    <div class="prose wide">
+      <h1>Open-source licences</h1>
+      <p class="lead">Subtle is built on open-source software and openly licensed models. Here are the main parts it ships or downloads, who made them, and the licences they come under. Each name links to the project, where the full licence text is.</p>
+
+      <h2 id="models">Models</h2>
+      <p>Subtle downloads these from Hugging Face on the first start; the optional final models download from its Models page when you ask for them. The speech models are GGUF builds for transcribe.cpp by <a href="https://huggingface.co/handy-computer">handy-computer</a>, quantized to 8 bits (Q8_0) from the originals named here. Gemma 4 E4B is Google's own 4-bit build.</p>
+      <div class="table-wrap cards">
+        <table>
+          <thead><tr><th scope="col">Model</th><th scope="col">In Subtle</th><th scope="col">Made by</th><th scope="col">Licence</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="https://huggingface.co/moondream/parakeet-ultra">Parakeet Ultra</a></th><td data-label="In Subtle">Final pass, the default</td><td data-label="Made by">Moondream, post-trained from NVIDIA's <a href="https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3">Parakeet TDT 0.6B v3</a></td><td data-label="Licence"><a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></td></tr>
+            <tr><th scope="row"><a href="https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b">Nemotron 3.5 ASR Streaming 0.6B</a></th><td data-label="In Subtle">Live preview</td><td data-label="Made by">NVIDIA</td><td data-label="Licence"><a href="https://openmdw.ai/license/1-1/">OpenMDW 1.1</a></td></tr>
+            <tr><th scope="row"><a href="https://github.com/snakers4/silero-vad">Silero VAD v6.2</a></th><td data-label="In Subtle">Finding speech</td><td data-label="Made by">Silero</td><td data-label="Licence">MIT</td></tr>
+            <tr><th scope="row"><a href="https://huggingface.co/nvidia/diar_streaming_sortformer_4spk-v2.1">Streaming Sortformer 4spk v2.1</a></th><td data-label="In Subtle">Telling speakers apart</td><td data-label="Made by">NVIDIA</td><td data-label="Licence"><a href="https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/">NVIDIA Open Model License</a></td></tr>
+            <tr><th scope="row"><a href="https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf">Gemma 4 E4B</a></th><td data-label="In Subtle">Translation, polishing, notes</td><td data-label="Made by">Google DeepMind</td><td data-label="Licence"><a href="https://ai.google.dev/gemma/docs/gemma_4_license">Apache 2.0</a></td></tr>
+            <tr><th scope="row"><a href="https://huggingface.co/Qwen/Qwen3-ASR-1.7B">Qwen3-ASR 1.7B</a></th><td data-label="In Subtle">Final pass, optional</td><td data-label="Made by">Qwen</td><td data-label="Licence"><a href="https://www.apache.org/licenses/LICENSE-2.0">Apache 2.0</a></td></tr>
+            <tr><th scope="row"><a href="https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3">Parakeet TDT 0.6B v3</a></th><td data-label="In Subtle">Final pass, optional</td><td data-label="Made by">NVIDIA</td><td data-label="Licence"><a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></td></tr>
+            <tr><th scope="row"><a href="https://huggingface.co/openai/whisper-large-v3-turbo">Whisper Large v3 Turbo</a></th><td data-label="In Subtle">Final pass, optional</td><td data-label="Made by">OpenAI</td><td data-label="Licence">MIT</td></tr>
+            <tr><th scope="row"><a href="https://huggingface.co/nvidia/canary-1b-v2">Canary 1B v2</a></th><td data-label="In Subtle">Final pass, optional</td><td data-label="Made by">NVIDIA</td><td data-label="Licence"><a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></td></tr>
+            <tr><th scope="row"><a href="https://huggingface.co/ai-sage/GigaAM-v3">GigaAM v3</a></th><td data-label="In Subtle">Final pass, optional</td><td data-label="Made by">ai-sage</td><td data-label="Licence">MIT</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="engines">Engines</h2>
+      <div class="table-wrap cards">
+        <table>
+          <thead><tr><th scope="col">Software</th><th scope="col">In Subtle</th><th scope="col">Licence</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="https://github.com/handy-computer/transcribe.cpp">transcribe.cpp</a> 0.5.2</th><td data-label="In Subtle">Runs the speech models. It includes <a href="https://github.com/ggml-org/ggml">ggml</a>, Silero VAD's code and miniz, all MIT.</td><td data-label="Licence">MIT</td></tr>
+            <tr><th scope="row"><a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> b12774</th><td data-label="In Subtle">Runs the language model. Downloaded on the first start.</td><td data-label="Licence">MIT</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="app">The app</h2>
+      <div class="table-wrap cards">
+        <table>
+          <thead><tr><th scope="col">Software</th><th scope="col">In Subtle</th><th scope="col">Licence</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><a href="https://tauri.app">Tauri</a> 2, with its updater, autostart, dialog and single-instance plugins</th><td data-label="In Subtle">The window, the tray icon, starting with Windows, the installer and updates</td><td data-label="Licence">MIT or Apache 2.0</td></tr>
+            <tr><th scope="row">282 Rust crates that Tauri and Subtle's shell use on Windows</th><td data-label="In Subtle">The rest of the window and tray shell</td><td data-label="Licence">Each under one or more of MIT, Apache 2.0, BSD-3-Clause, ISC, Zlib, Unicode-3.0, Unlicense, CC0-1.0, MIT-0, 0BSD and MPL 2.0</td></tr>
+            <tr><th scope="row"><a href="https://www.python.org">Python</a> 3.12</th><td data-label="In Subtle">Runs Subtle's core</td><td data-label="Licence">Python Software Foundation License</td></tr>
+            <tr><th scope="row"><a href="https://pyinstaller.org">PyInstaller</a> 6.22.3, its bootloader</th><td data-label="In Subtle">Starts the core</td><td data-label="Licence">GPL 2.0 or later, with an exception that allows its bootloader in any program</td></tr>
+            <tr><th scope="row"><a href="https://github.com/s0d3s/PyAudioWPatch">PyAudioWPatch</a> 0.2.12.9, with <a href="https://www.portaudio.com">PortAudio</a></th><td data-label="In Subtle">Hears the call and your microphone</td><td data-label="Licence">Apache 2.0; PortAudio's own MIT-style licence</td></tr>
+            <tr><th scope="row"><a href="https://github.com/moses-palmer/pynput">pynput</a> 1.8.2</th><td data-label="In Subtle">Hotkeys, and typing what you dictate</td><td data-label="Licence">LGPL 3.0</td></tr>
+            <tr><th scope="row"><a href="https://github.com/dofuuz/python-soxr">python-soxr</a> 1.2.0, with libsoxr</th><td data-label="In Subtle">Converts audio to 16 kHz</td><td data-label="Licence">LGPL 2.1 or later</td></tr>
+            <tr><th scope="row"><a href="https://numpy.org">NumPy</a> 2.5.5, with <a href="https://github.com/OpenMathLib/OpenBLAS">OpenBLAS</a></th><td data-label="In Subtle">Audio arithmetic</td><td data-label="Licence">BSD-3-Clause, with parts under 0BSD, MIT, Zlib and CC0-1.0; OpenBLAS BSD-3-Clause</td></tr>
+            <tr><th scope="row"><a href="https://python-pillow.org">Pillow</a> 13.0.0</th><td data-label="In Subtle">Draws the dictation pill</td><td data-label="Licence">MIT-CMU; the image libraries it includes are listed in its licence file</td></tr>
+            <tr><th scope="row"><a href="https://github.com/PyAV-Org/PyAV">PyAV</a> 19.0.2</th><td data-label="In Subtle">Reads audio from video and audio files</td><td data-label="Licence">BSD-3-Clause</td></tr>
+            <tr><th scope="row"><a href="https://ffmpeg.org">FFmpeg</a> libraries, as built for PyAV's Windows package</th><td data-label="In Subtle">Decode those files</td><td data-label="Licence">LGPL 3.0 or later, as the build reports; it also links x264 and x265, below, which are GPL 2.0 or later</td></tr>
+            <tr><th scope="row">Codec libraries in that FFmpeg build: <a href="https://code.videolan.org/videolan/dav1d">dav1d</a>, <a href="https://opus-codec.org">Opus</a>, <a href="https://gitlab.com/AOMediaCodec/SVT-AV1">SVT-AV1</a>, <a href="https://github.com/Netflix/vmaf">libvmaf</a>, <a href="https://chromium.googlesource.com/webm/libvpx">libvpx</a>, <a href="https://chromium.googlesource.com/webm/libwebp">libwebp</a>, <a href="https://github.com/intel/libvpl">libvpl</a>, <a href="https://zlib.net">zlib</a>, <a href="https://www.videolan.org/developers/x264.html">x264</a> and <a href="https://www.x265.org">x265</a></th><td data-label="In Subtle">Part of the FFmpeg build; Subtle only decodes the audio of a file</td><td data-label="Licence">dav1d BSD-2-Clause; Opus, libvpx and libwebp BSD-3-Clause; SVT-AV1 BSD-3-Clause-Clear; libvmaf BSD-2-Clause-Patent; libvpl MIT; zlib Zlib; x264 and x265 GPL 2.0 or later</td></tr>
+            <tr><th scope="row"><a href="https://www.openssl.org">OpenSSL</a> 3.0</th><td data-label="In Subtle">Secure connections for downloads</td><td data-label="Licence">Apache 2.0</td></tr>
+            <tr><th scope="row"><a href="https://sqlite.org">SQLite</a></th><td data-label="In Subtle">The database of meetings and dictations</td><td data-label="Licence">Public domain</td></tr>
+            <tr><th scope="row"><a href="https://sourceware.org/libffi/">libffi</a></th><td data-label="In Subtle">Lets Python call Windows</td><td data-label="Licence">MIT</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Thank you to everyone who made them.</p>
+      <p>Subtle itself is © 2026 Yauheni Padniuk (Appkin). All rights reserved. Questions about these licences: <a href="mailto:hello@appkin.dev">hello@appkin.dev</a>.</p>
+    </div>
+  </div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p class="made">
+      <svg viewBox="0 0 1024 1024" aria-hidden="true"><rect width="1024" height="1024" rx="280" fill="#d33e21"/><g fill="#fff"><rect x="288" y="400" width="80" height="224" rx="40"/><rect x="432" y="304" width="80" height="416" rx="40"/><rect x="576" y="240" width="80" height="544" rx="40"/><rect x="720" y="352" width="80" height="320" rx="40"/></g></svg>
+      <span>Subtle is made by <a href="https://appkin.dev">Appkin</a>.</span>
+    </p>
+    <p class="who">Appkin is the trade name of Yauheni Padniuk, sole proprietor registered in Poland.</p>
+    <ul>
+      <li><a href="https://appkin.dev/legal">Legal notice</a></li>
+      <li><a href="/privacy/">Privacy</a></li>
+      <li><a href="/support/">Support</a></li>
+      <li><a href="/licenses/">Licences</a></li>
+      <li><a href="mailto:hello@appkin.dev">hello@appkin.dev</a></li>
+    </ul>
+    <p class="copy">© 2026 Yauheni Padniuk (Appkin)</p>
+  </div>
+</footer>
+</body>
+</html>

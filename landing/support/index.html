@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Support · Subtle</title>
+<meta name="description" content="Help with Subtle: the Windows SmartScreen prompt, the first model download, microphone and call audio, the graphics card, hotkeys, Claude, updates, your data and uninstalling.">
+<link rel="canonical" href="https://subtle.appkin.dev/support/">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#181a1e">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Subtle">
+<meta property="og:title" content="Support · Subtle">
+<meta property="og:description" content="Answers for installing and using Subtle on Windows, and how to reach us.">
+<meta property="og:url" content="https://subtle.appkin.dev/support/">
+<meta property="og:image" content="https://subtle.appkin.dev/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Subtle: live captions, translation and dictation that stay on your PC. Beside the words, its window during a sample call, with English lines and their Spanish translations.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Subtle, home">
+      <svg viewBox="0 0 1024 1024" aria-hidden="true"><rect width="1024" height="1024" rx="280" fill="#d33e21"/><g fill="#fff"><rect x="288" y="400" width="80" height="224" rx="40"/><rect x="432" y="304" width="80" height="416" rx="40"/><rect x="576" y="240" width="80" height="544" rx="40"/><rect x="720" y="352" width="80" height="320" rx="40"/></g></svg>
+      Subtle
+    </a>
+    <nav aria-label="Site">
+      <a href="/#modes">Features</a>
+      <a href="/privacy/">Privacy</a>
+      <a href="/support/" aria-current="page">Support</a>
+      <a class="btn primary small" href="/#download">Download</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="page">
+  <div class="wrap">
+    <div class="prose">
+      <h1>Support</h1>
+      <p class="lead">Answers to what comes up most, below. For anything else, write to <a href="mailto:hello@appkin.dev">hello@appkin.dev</a>.</p>
+
+      <nav class="toc" aria-label="On this page">
+        <p>On this page</p>
+        <ul>
+          <li><a href="#smartscreen">“Windows protected your PC”</a></li>
+          <li><a href="#models">The first start and the models</a></li>
+          <li><a href="#audio">The call or your microphone isn't heard</a></li>
+          <li><a href="#gpu">Graphics card and speed</a></li>
+          <li><a href="#hotkeys">Hotkeys and full-screen apps</a></li>
+          <li><a href="#claude">Claude doesn't see your meetings</a></li>
+          <li><a href="#updates">Updates</a></li>
+          <li><a href="#data">Where your data lives</a></li>
+          <li><a href="#uninstall">Uninstalling Subtle</a></li>
+          <li><a href="#contact">Writing to us</a></li>
+        </ul>
+      </nav>
+
+      <h2 id="smartscreen">“Windows protected your PC”</h2>
+      <p>Subtle's installer is not code-signed, so Microsoft Defender SmartScreen does not recognise it and may stop it with “Windows protected your PC”, showing only a Don't run button.</p>
+      <ol>
+        <li>Click <strong>More info</strong>. The installer's file name appears, with “Publisher: Unknown publisher”, and a new button.</li>
+        <li>Click <strong>Run anyway</strong>. The installer starts.</li>
+      </ol>
+      <p>If your browser says the file is not commonly downloaded, open the download's menu and choose to keep it. Take the installer only from the Download button on this site, which points to <code>updates.subtle.appkin.dev</code>. Once installed, Subtle checks every update itself: an update must carry Appkin's signature for that exact version, or it is refused.</p>
+
+      <h2 id="models">The first start and the models</h2>
+      <p>The installer is small because the models are not in it. The first start downloads about 1.6 GB of speech models, then the 5.2 GB language model and llama.cpp, 40 MB, which runs it: about 7 GB in all. The sidebar shows which file is downloading and how far it is. Each file is checked against its SHA-256 before it is used.</p>
+      <ul>
+        <li><strong>Interrupted?</strong> The file that was downloading starts over when Subtle starts again: right-click the tray icon, choose Quit, and open Subtle again.</li>
+        <li><strong>Behind a proxy?</strong> Downloads follow Windows' proxy settings. A firewall has to let Subtle reach <code>huggingface.co</code>, <code>github.com</code> and their download servers.</li>
+        <li><strong>Other final models</strong>, such as Qwen3-ASR 1.7B or Whisper Large v3 Turbo, download from the Models page when you ask for them. Click one to use it; during a meeting, the switch waits until the meeting ends.</li>
+      </ul>
+      <p>The <a href="/privacy/#connections">privacy policy</a> lists every address the downloads come from.</p>
+
+      <h2 id="audio">The call or your microphone isn't heard</h2>
+      <p>Subtle listens to two things, chosen at the top of the Meeting page: <strong>Meeting</strong>, the device the call plays on, and <strong>My mic</strong>.</p>
+      <ul>
+        <li><strong>The call.</strong> By default Subtle hears Windows' default output device. If your call plays on a headset that is not the default, choose that headset under Meeting.</li>
+        <li><strong>Your microphone.</strong> By default it is the one Windows records from, the same one your calls use. If it sends three seconds of pure silence, Subtle says “No sound from …: it is muted”. Unmute it, or choose another under My mic.</li>
+        <li><strong>Windows' own switch.</strong> In Windows Settings › Privacy &amp; security › Microphone, “Let desktop apps access your microphone” must be on, or every desktop app hears silence.</li>
+        <li><strong>A headset plugged in while Subtle runs</strong> appears in the lists when you come back to the Meeting page.</li>
+        <li><strong>Transcribe only the call</strong> by choosing Off under My mic.</li>
+      </ul>
+      <p>A headset works best. With speakers, your microphone hears the call a second time and it is transcribed twice; Subtle does not take that echo for your voice.</p>
+
+      <h2 id="gpu">Graphics card and speed</h2>
+      <p>Subtle runs its models on the graphics card through Vulkan, and on the processor when there is no card. The sidebar says where they run:</p>
+      <ul>
+        <li><strong>Models · Vulkan</strong> or <strong>Models · CPU</strong> for speech recognition;</li>
+        <li><strong>Translator ready</strong>, or <strong>Translator on CPU, slower</strong>, for the language model. It moves to the processor when the card has no room left for it, and Settings › Translation says so.</li>
+      </ul>
+      <p>Each dictation on the Dictation page lists how long each step took, and adds “speech model on the CPU” or “language model on the CPU” when that model ran entirely on the processor.</p>
+      <ul>
+        <li><strong>Suddenly slow?</strong> When a game, a browser or the Windows desktop after a game holds the video memory, Windows keeps part of the language model in ordinary memory and it gets 5–7 times slower. Close what holds the memory, or restart Windows.</li>
+        <li><strong>Translator offline?</strong> Settings › Translation › Translator › Retry starts the language model again.</li>
+        <li><strong>Want the memory back sooner, or never freed?</strong> Settings › GPU memory › Unload models: after 5 minutes unused by default, or after 15 minutes, an hour, or never.</li>
+        <li><strong>No graphics card?</strong> Choose Word for word with no translation for dictation: it needs no language model, and the text arrives in about a second.</li>
+      </ul>
+
+      <h2 id="hotkeys">Hotkeys and full-screen apps</h2>
+      <p><kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>M</kbd> starts and stops a meeting. Hold <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> to dictate, or switch it to Toggle to press once to start and once to finish; <kbd>Esc</kbd> cancels. Change either in Settings › Hotkeys: click it and press the new keys, a modifier plus a key.</p>
+      <ul>
+        <li><strong>In games and other full-screen apps</strong>, such as a video or a presentation, the keys belong to the app and Subtle does not react, so <kbd>Shift</kbd> + <kbd>Space</kbd> stays walk and jump. Turn on Settings › Hotkeys › In full-screen apps to change that.</li>
+        <li><strong>Subtle takes its keys over:</strong> the window you are in does not get them. If another program uses the same combination, the two get in each other's way; choose a free one.</li>
+        <li><strong>Windows run as administrator</strong> do not accept text from dictation: Windows does not let other apps send keys to them.</li>
+        <li><strong>A picture or files on the clipboard</strong> are kept: Subtle then types the text character by character instead of pasting it.</li>
+      </ul>
+
+      <h2 id="claude">Claude doesn't see your meetings</h2>
+      <ol>
+        <li>In Settings › Claude, turn on <strong>Let Claude read meetings</strong>.</li>
+        <li>Press <strong>Add to Claude Desktop</strong>, then restart Claude Desktop. For Claude Code, copy the command shown there and run it once in a terminal.</li>
+        <li>Ask Claude about a meeting. A meeting hidden from Claude, with the switch on its page in History, stays out of every answer; Subtle's own search still finds it.</li>
+      </ol>
+      <p>After Subtle updates itself, restart Claude Desktop: the installer ends the MCP server Claude Desktop was running.</p>
+
+      <h2 id="updates">Updates</h2>
+      <p>Subtle checks for a new version 20 seconds after it starts and then every hour, downloads it, and installs it when no meeting, dictation, file or notes are in progress; then it restarts by itself. Settings › Updates shows your version and what the updater is doing, and Check now looks at once.</p>
+      <p>If an update cannot install, Subtle keeps working in its current version, says why in Settings › Updates, and does not try that version again by itself; Check now does. You can also install the newest version from the <a href="/#download">download button</a> over the old one: your meetings, settings and models stay. If Subtle cannot start at all, its window says why and offers a newer version when there is one.</p>
+
+      <h2 id="data">Where your data lives</h2>
+      <p>In <code>%LOCALAPPDATA%\<wbr>io.github.muspelheim.subtle</code>. Paste that into File Explorer's address bar. Open folder at the top of History opens its <code>sessions\</code> folder.</p>
+      <ul>
+        <li><code>subtle.db</code>: every meeting and file, with speakers, translations and the search index, and your dictations' text;</li>
+        <li><code>sessions\</code>: a folder per meeting or file with <code>audio.wav</code>, <code>transcript.md</code> and <code>notes.md</code>;</li>
+        <li><code>dictations\</code>: the audio of each dictation;</li>
+        <li><code>models\</code> and <code>llama.cpp\</code>: the models;</li>
+        <li><code>settings.json</code>: the settings you changed;</li>
+        <li><code>subtle.log</code>: errors and crashes. If the window did not open or Subtle closed by itself, the reason is here.</li>
+      </ul>
+
+      <h2 id="uninstall">Uninstalling Subtle</h2>
+      <ol>
+        <li>If Settings › App › Start with Windows is on, turn it off.</li>
+        <li>Open Windows Settings › Apps › Installed apps (on Windows 10, Apps &amp; features), find Subtle and choose Uninstall. The uninstaller closes Subtle and waits for it to save a meeting in progress.</li>
+        <li>Tick <strong>Delete the application data</strong> to remove the models, settings and recordings too. Leave it unticked to keep them for a later install.</li>
+      </ol>
+      <p>To remove the data by hand, run this in a Command Prompt once Subtle is uninstalled:</p>
+      <pre><code>rmdir /s /q "%LOCALAPPDATA%\io.github.muspelheim.subtle"</code></pre>
+
+      <h2 id="contact">Writing to us</h2>
+      <p>Write to <a href="mailto:hello@appkin.dev">hello@appkin.dev</a>. It helps to include:</p>
+      <ul>
+        <li>your Windows version and your graphics card;</li>
+        <li>what you did, what you expected, and what happened instead;</li>
+        <li><code>subtle.log</code> from the data folder, if something failed or crashed. Read it first if you like: it stays on your PC unless you send it.</li>
+      </ul>
+    </div>
+  </div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p class="made">
+      <svg viewBox="0 0 1024 1024" aria-hidden="true"><rect width="1024" height="1024" rx="280" fill="#d33e21"/><g fill="#fff"><rect x="288" y="400" width="80" height="224" rx="40"/><rect x="432" y="304" width="80" height="416" rx="40"/><rect x="576" y="240" width="80" height="544" rx="40"/><rect x="720" y="352" width="80" height="320" rx="40"/></g></svg>
+      <span>Subtle is made by <a href="https://appkin.dev">Appkin</a>.</span>
+    </p>
+    <p class="who">Appkin is the trade name of Yauheni Padniuk, sole proprietor registered in Poland.</p>
+    <ul>
+      <li><a href="https://appkin.dev/legal">Legal notice</a></li>
+      <li><a href="/privacy/">Privacy</a></li>
+      <li><a href="/support/">Support</a></li>
+      <li><a href="mailto:hello@appkin.dev">hello@appkin.dev</a></li>
+    </ul>
+    <p class="copy">© 2026 Yauheni Padniuk (Appkin)</p>
+  </div>
+</footer>
+</body>
+</html>

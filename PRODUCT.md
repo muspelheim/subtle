@@ -114,6 +114,7 @@ Gemma 4 E4B in llama.cpp does translation, polishing and notes.
 - no cloud LLM or cloud speech API, ever;
 - every licence must allow commercial distribution;
 - third-party notices for pynput (LGPL) and PyAV/FFmpeg are still owed.
+- the FFmpeg that PyAV bundles (`av.libs`) links x264 and x265, which are GPL; Subtle only decodes audio, so a PyAV/FFmpeg build without them is owed. Until then the site goes out without its licences page, which waits in `docs/site-licenses/` (the owner's decision of 5 December 2026).
 
 **Undecided:**
 - the Pro feature set beyond the language coach;

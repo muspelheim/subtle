@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy · Subtle</title>
+<meta name="description" content="What Subtle keeps on your computer, every connection it makes, what Claude can read, and what this website does. Subtle sends us nothing.">
+<link rel="canonical" href="https://subtle.appkin.dev/privacy/">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#181a1e">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Subtle">
+<meta property="og:title" content="Privacy · Subtle">
+<meta property="og:description" content="What Subtle keeps on your computer, every connection it makes, and what this website does.">
+<meta property="og:url" content="https://subtle.appkin.dev/privacy/">
+<meta property="og:image" content="https://subtle.appkin.dev/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Subtle: live captions, translation and dictation that stay on your PC. Beside the words, its window during a sample call, with English lines and their Spanish translations.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="/assets/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="/" aria-label="Subtle, home">
+      <svg viewBox="0 0 1024 1024" aria-hidden="true"><rect width="1024" height="1024" rx="280" fill="#d33e21"/><g fill="#fff"><rect x="288" y="400" width="80" height="224" rx="40"/><rect x="432" y="304" width="80" height="416" rx="40"/><rect x="576" y="240" width="80" height="544" rx="40"/><rect x="720" y="352" width="80" height="320" rx="40"/></g></svg>
+      Subtle
+    </a>
+    <nav aria-label="Site">
+      <a href="/#modes">Features</a>
+      <a href="/privacy/" aria-current="page">Privacy</a>
+      <a href="/support/">Support</a>
+      <a class="btn primary small" href="/#download">Download</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="page">
+  <div class="wrap">
+    <div class="prose">
+      <h1>Privacy</h1>
+      <p class="lead">Subtle runs on your computer and sends us nothing. Here is what it keeps on your PC, every connection it makes, what Claude can read, and what this website does.</p>
+
+      <div class="callout"><b>In short.</b> Speech recognition, translation, polishing and notes run on your PC. Your audio, transcripts, notes and dictations are not sent to us or to anyone else. There is no account, no analytics and no crash reporting. Subtle goes online for two things: to download its models, and to check for updates.</div>
+
+      <h2 id="who">Who is responsible</h2>
+      <p>Yauheni Padniuk, who publishes Subtle as Appkin, a sole proprietor registered in Poland, is responsible for the data described here. The address is in the <a href="https://appkin.dev/legal">legal notice</a>. Write to <a href="mailto:hello@appkin.dev">hello@appkin.dev</a> about anything on this page.</p>
+
+      <h2 id="on-your-pc">What Subtle keeps on your computer</h2>
+      <p>Everything Subtle records and writes stays in one folder on your PC, <code>%LOCALAPPDATA%\<wbr>io.github.muspelheim.subtle</code>:</p>
+      <ul>
+        <li><code>subtle.db</code>: every meeting and file, with what was said, by which speaker, its translation and the search index; and the text and timings of your dictations. It is written as a meeting goes, so a crash loses nothing.</li>
+        <li><code>sessions\&lt;date_time&gt;\</code>, one folder per meeting or file: <code>audio.wav</code>, the audio as speech recognition heard it; <code>transcript.md</code>, with the time, speaker, language, original and translation of each line; and <code>notes.md</code>.</li>
+        <li><code>dictations\</code>: the audio of each dictation you keep.</li>
+        <li><code>settings.json</code>: the settings you changed.</li>
+        <li><code>models\</code> and <code>llama.cpp\</code>: the models and the language model's server.</li>
+        <li><code>subtle.log</code> and <code>llama-server.log</code>: what went wrong, if anything did. They stay on your PC unless you send them to us.</li>
+      </ul>
+      <p>The app itself is installed in <code>%LOCALAPPDATA%\Subtle</code>.</p>
+      <h3>What you control</h3>
+      <ul>
+        <li><strong>Keep recordings</strong>, in Settings › History: all of them, which is the default, or only the last 5, 10, 20 or 50. Older ones are deleted after each new recording.</li>
+        <li><strong>Delete a recording</strong> in History: its row in the database and its folder go.</li>
+        <li><strong>Keep dictations</strong>, in Settings › History, is on by default. Turn it off to keep none; Clear history on the Dictation page deletes those already kept, with their audio.</li>
+        <li><strong>Uninstall</strong> with “Delete the application data” ticked, and the whole folder goes, models included.</li>
+      </ul>
+
+      <h2 id="connections">Every connection Subtle makes</h2>
+      <h3>1. The models</h3>
+      <p>On the first start, and when you download another model on the Models page, Subtle downloads:</p>
+      <ul>
+        <li>its speech models from Hugging Face, from <a href="https://huggingface.co/handy-computer">huggingface.co/handy-computer</a>: Parakeet Ultra, Nemotron Streaming 3.5, Silero VAD and Streaming Sortformer, and any other final model you choose;</li>
+        <li>the language model, Gemma 4 E4B, from Hugging Face, from <a href="https://huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf">huggingface.co/google/gemma-4-E4B-it-qat-q4_0-gguf</a>;</li>
+        <li>llama.cpp, which runs the language model, from GitHub, from <a href="https://github.com/ggml-org/llama.cpp/releases/tag/b12774">github.com/ggml-org/llama.cpp</a>.</li>
+      </ul>
+      <p>Hugging Face and GitHub hand each file over from their own download servers. Every file is pinned to one exact version and checked against its SHA-256 before it is used. These requests carry your IP address, as any download does, and nothing about you or your meetings. They follow Windows' proxy settings.</p>
+      <h3>2. Updates</h3>
+      <p>The app asks <code>https://updates.subtle.appkin.dev/<wbr>latest.json</code> whether there is a newer version 20 seconds after it starts, then every hour, and when you press Check now in Settings › Updates. If there is one, it downloads the installer from the same address and installs it once nothing is running. Subtle sends no identifier, account or usage data with these requests. The server is a Cloudflare R2 bucket; like any host, Cloudflare handles the IP address of each request.</p>
+      <h3>3. The installer, only if Windows needs it</h3>
+      <p>Subtle's window is drawn by Microsoft Edge WebView2, which is part of Windows 11 and current versions of Windows 10. If it is missing, the installer downloads Microsoft's WebView2 installer from Microsoft and runs it.</p>
+      <h3>Nothing else</h3>
+      <p>No analytics, no crash reports, no usage statistics, no sign-in. Subtle's own servers on your PC, which show its window and run the language model, listen on <code>127.0.0.1</code> only, so no other computer can reach them, and each needs a key made afresh at every start.</p>
+
+      <h2 id="claude">What Claude can read</h2>
+      <ul>
+        <li><strong>Nothing, until you turn it on.</strong> “Let Claude read meetings” in Settings › Claude is off by default. With it on, and Subtle added to Claude Desktop or Claude Code, Claude starts Subtle's MCP server on your PC.</li>
+        <li><strong>Read-only.</strong> The server opens <code>subtle.db</code> read-only and offers four tools: <code>list_meetings</code>, <code>search</code>, <code>get_transcript</code> and <code>get_notes</code>. It reads the switch at every request, so turning it off stops the answers at once.</li>
+        <li><strong>Only what you allow.</strong> A meeting you hide from Claude, with the switch on its page in History, is left out of every answer, as if it did not exist. Your dictations are never available to Claude.</li>
+        <li><strong>Through Claude, not through Subtle.</strong> Subtle sends nothing itself. What Claude reads goes to Anthropic as part of your conversation with Claude, under Anthropic's own terms and privacy policy.</li>
+      </ul>
+
+      <h2 id="recording">Recording other people</h2>
+      <p>If you record a meeting, tell the people in it. Subtle keeps the recording on your computer, and what happens to it after that is up to you.</p>
+
+      <h2 id="site">This website</h2>
+      <ul>
+        <li>It sets no cookies, counts no visits and runs no scripts.</li>
+        <li>It loads nothing from other sites: its text uses your system's fonts, and its pictures and styles come from this site.</li>
+        <li>It is served by Cloudflare. Like any host, Cloudflare handles the IP address and browser details of each request in order to deliver the page and protect the service. The download comes from <code>updates.subtle.appkin.dev</code>, also served by Cloudflare. The basis is our legitimate interest in running the site.</li>
+      </ul>
+
+      <h2 id="mail">When you write to us</h2>
+      <p>Mail to <a href="mailto:hello@appkin.dev">hello@appkin.dev</a> is forwarded by Cloudflare to a mailbox at Google. We keep your message and address for as long as it takes to answer and to follow up on the question. The basis is our legitimate interest in answering you. If you attach <code>subtle.log</code> or a recording, we use it only to answer you.</p>
+
+      <h2 id="where">Where the data goes</h2>
+      <p>To Cloudflare and Google as described above, and to nobody else. They may process data in the United States, with the safeguards EU law requires for that. We sell nothing and share nothing else.</p>
+
+      <h2 id="rights">Your rights</h2>
+      <p>You can ask what we hold about you, have it corrected or deleted, or object to its use: write to <a href="mailto:hello@appkin.dev">hello@appkin.dev</a>. You may also complain to a data protection authority; in Poland that is the President of the Personal Data Protection Office (UODO). You do not have to give us any data to use Subtle.</p>
+
+      <p class="updated">Last updated on 4 December 2026.</p>
+    </div>
+  </div>
+</main>
+
+<footer class="foot">
+  <div class="wrap">
+    <p class="made">
+      <svg viewBox="0 0 1024 1024" aria-hidden="true"><rect width="1024" height="1024" rx="280" fill="#d33e21"/><g fill="#fff"><rect x="288" y="400" width="80" height="224" rx="40"/><rect x="432" y="304" width="80" height="416" rx="40"/><rect x="576" y="240" width="80" height="544" rx="40"/><rect x="720" y="352" width="80" height="320" rx="40"/></g></svg>
+      <span>Subtle is made by <a href="https://appkin.dev">Appkin</a>.</span>
+    </p>
+    <p class="who">Appkin is the trade name of Yauheni Padniuk, sole proprietor registered in Poland.</p>
+    <ul>
+      <li><a href="https://appkin.dev/legal">Legal notice</a></li>
+      <li><a href="/privacy/">Privacy</a></li>
+      <li><a href="/support/">Support</a></li>
+      <li><a href="mailto:hello@appkin.dev">hello@appkin.dev</a></li>
+    </ul>
+    <p class="copy">© 2026 Yauheni Padniuk (Appkin)</p>
+  </div>
+</footer>
+</body>
+</html>
