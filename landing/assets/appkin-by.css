@@ -1,10 +1,10 @@
-.appkin-by{--ak-ink:var(--appkin-ink,currentColor);--ak-muted:var(--appkin-muted,color-mix(in srgb,currentColor 70%,transparent));--ak-line:var(--appkin-line,rgb(127 127 127/.3));display:grid;gap:14px;margin:0;padding:24px 0;border-top:1px solid var(--ak-line);color:var(--ak-ink);font:inherit;font-size:15px;line-height:1.5}
+.appkin-by{--ak-ink:var(--appkin-ink,currentColor);--ak-muted:var(--appkin-muted,currentColor);--ak-line:var(--appkin-line,rgb(127 127 127/.3));display:grid;gap:14px;margin:0;padding:24px 0;border-top:1px solid var(--ak-line);color:var(--ak-ink);font:inherit;font-size:15px;line-height:1.5}
 .appkin-by p{margin:0}
 .appkin-by a{color:inherit;text-underline-offset:.2em}
 .appkin-by .ak-who{display:flex;align-items:center;gap:10px}
 .appkin-by .ak-who svg{flex:none}
 .appkin-by ul{display:flex;flex-wrap:wrap;gap:0 24px;margin:0;padding:0;list-style:none}
-.appkin-by li a{display:inline-flex;align-items:baseline;gap:9px;min-height:44px;padding-block:10px;box-sizing:border-box;text-decoration:none}
+.appkin-by li a{display:inline-flex;align-items:baseline;gap:9px;min-height:44px;padding-block:10px;box-sizing:border-box;line-height:1.5;text-decoration:none}
 .appkin-by li a:hover b{text-decoration:underline}
 .appkin-by li i{flex:none;align-self:flex-start;width:9px;height:15px;margin-top:calc((1.5em - 15px) / 2);background:var(--ak-ink);transform:skewX(-17deg)}
 .appkin-by li b{font-weight:600}
