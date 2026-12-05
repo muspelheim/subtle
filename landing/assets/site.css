@@ -223,7 +223,7 @@ ol.steps b { display: block; color: var(--text); font-weight: 600; margin-bottom
 /* the footer's grid spaces its lines, the trade name and © too; p + p's margin is for prose */
 .foot .copy { margin-top: 0; color: var(--faint); font-size: 14px; }
 /* the "by Appkin" block (assets/appkin-by.css, from appkin.dev; it has a list of its own, hence
-   .wrap > ul above) in the footer's colours; with --dim its fainter words read at 4.9:1 */
+   .wrap > ul above) in the footer's colours; with --dim its fainter words read at 7:1 */
 .foot { --appkin-ink: var(--text); --appkin-muted: var(--dim); --appkin-line: var(--line); }
 
 /* ---------- 404 ---------- */
