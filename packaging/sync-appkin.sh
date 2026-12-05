@@ -27,8 +27,8 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 # Both files first: nothing changes unless both arrive.
-curl -fsS --max-time 30 -o "$work/block.html" "$HTML" || fail "$HTML did not download"
-curl -fsS --max-time 30 -o "$work/block.css" "$CSS" || fail "$CSS did not download"
+curl -fsSL --proto-redir =https --max-time 30 -o "$work/block.html" "$HTML" || fail "$HTML did not download"
+curl -fsSL --proto-redir =https --max-time 30 -o "$work/block.css" "$CSS" || fail "$CSS did not download"
 grep -q 'class="appkin-by"' "$work/block.html" || fail "$HTML is not the block"
 grep -q '\.appkin-by' "$work/block.css" || fail "$CSS is not the block's stylesheet"
 
