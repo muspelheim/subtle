@@ -278,7 +278,7 @@ rmdir /s /q "%LOCALAPPDATA%\subtle"                       # venv для run.cmd
 ## Разработка
 
 ```
-pytest tests
+python -m pytest tests
 ```
 
 ### Обновления зависимостей
@@ -288,7 +288,7 @@ Rust-оболочка, образ сборки и actions, минорные и �
 Версию пакета он предлагает, только когда ей уже 7 дней (мажорной — 30), версию
 образа или action — через 7 дней, какой бы она ни была; обновления безопасности
 приходят сразу. `.github/workflows/dependabot.yml` проверяет такой
-PR на Linux — `pytest tests` без PyAudioWPatch (он только для Windows) и
+PR на Linux — `python -m pytest tests` без PyAudioWPatch (он только для Windows) и
 `cargo check` оболочки — и ничего не сливает: сливает владелец, когда проверка
 прошла. Образ сборки там не проверяется, Windows-сборку обновление не
 проверяет — её проверяет выпуск версии. Ничего другого на GitHub не

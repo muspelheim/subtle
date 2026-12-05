@@ -40,7 +40,8 @@ jobs:
         run: |
           grep -iv '^pyaudiowpatch' requirements.txt > "$RUNNER_TEMP/requirements.txt"
           pip install -r "$RUNNER_TEMP/requirements.txt" pytest
-      - run: pytest tests
+      # python -m puts the checkout on sys.path, where the tests import subtle from.
+      - run: python -m pytest tests
 
   rust:
     if: >-
