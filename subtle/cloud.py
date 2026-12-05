@@ -55,7 +55,18 @@ RETRY = {429, 500, 502, 503, 504, 529}  # busy or overloaded: worth one more try
 # A server on this machine (Ollama, LM Studio) is never asked through a proxy: Windows'
 # "<local>" exception skips names without a dot only, so 127.0.0.1 would go to one (llm.py).
 LOOPBACK = {"localhost", "127.0.0.1", "::1"}
-_direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """An API answers where it is asked. urllib would follow a redirect with the key's
+    header to wherever it points, another host included: it fails instead (HTTPError)."""
+
+    def redirect_request(self, *args):
+        return None
+
+
+_direct = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
+_proxied = urllib.request.build_opener(_NoRedirect)  # the system's proxy, as urlopen's opener
 
 
 class Unreachable(Exception):
@@ -281,14 +292,14 @@ def _get(p: Provider, url: str, headers: dict, timeout: float) -> dict:
 
 
 def _send(p: Provider, req: urllib.request.Request, timeout: float) -> dict:
-    """The JSON answer. Busy or overloaded, it is asked once more. The default opener
-    takes the system's proxy, which an office network may require to go out."""
+    """The JSON answer. Busy or overloaded, it is asked once more. Beyond this machine
+    it goes through the system's proxy, which an office network may require to go out."""
     deadline = time.monotonic() + timeout
     retried = False
     local = urllib.parse.urlsplit(req.full_url).hostname in LOOPBACK
     while True:
         try:
-            with (_direct.open if local else urllib.request.urlopen)(
+            with (_direct if local else _proxied).open(
                     req, timeout=max(1.0, deadline - time.monotonic())) as r:
                 return json.load(r)
         except urllib.error.HTTPError as e:

@@ -200,6 +200,20 @@ def test_a_busy_api_is_asked_once_more(api):
     assert len(api.requests) == 4
 
 
+@pytest.mark.parametrize("through_proxy_opener", [False, True])
+def test_a_redirect_is_not_followed_with_the_key(api, monkeypatch, through_proxy_opener):
+    if through_proxy_opener:  # as a provider's address goes
+        monkeypatch.setattr(cloud, "LOOPBACK", set())
+        monkeypatch.setenv("no_proxy", "127.0.0.1")
+    p = anthropic(api)
+    api.replies = [(302, {}, {"Location": f"{api.url}/elsewhere"})] * 2
+    with pytest.raises(cloud.Unreachable, match="302"):
+        cloud.ask(p, "", "Good morning")
+    with pytest.raises(cloud.Unreachable, match="302"):
+        cloud.models(p)
+    assert [r["path"] for r in api.requests] == ["/v1/messages", "/v1/models?limit=1000"]  # none to /elsewhere
+
+
 def test_an_api_that_does_not_answer_is_unreachable(api):
     url = api.url
     api.httpd.shutdown()
