@@ -8,9 +8,12 @@ SHA-256. Grades are Handy's RU/EN ratings.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import os
 import sys
 import threading
+import time
+import urllib.error
 import urllib.request
 from collections import defaultdict
 from dataclasses import dataclass
@@ -178,21 +181,62 @@ def ensure(spec: Spec, progress=lambda done, total: None) -> Path:
     return target
 
 
+ATTEMPTS = 6      # a dropped connection is resumed this many times before giving up...
+RETRY_S = 2.0     # ...after a pause that doubles each time (2, 4, ... 32 s)
+
+
 def _download(spec: Spec, target: Path, progress) -> None:
+    """Into `target`.part, then checked and renamed. What a dropped connection (or an
+    earlier run) left in the .part is kept: the download goes on from there."""
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_suffix(".part")
-    digest = hashlib.sha256()
-    with urllib.request.urlopen(spec.url, timeout=30) as r, open(part, "wb") as f:
-        total, done = int(r.headers.get("Content-Length", 0)) or spec.size, 0
-        while chunk := r.read(1 << 20):
-            f.write(chunk)
-            digest.update(chunk)
-            done += len(chunk)
-            progress(done, total)
+    for attempt in range(ATTEMPTS):
+        try:
+            digest = _resume(spec, part, progress)
+            break
+        except (OSError, http.client.HTTPException) as e:  # URLError, a timeout, a cut-off read
+            if isinstance(e, urllib.error.HTTPError) and 400 <= e.code < 500 and e.code not in (408, 429):
+                raise RuntimeError(f"{spec.file}: the server refuses it ({e})") from e  # gone: no retry brings it back
+            if attempt == ATTEMPTS - 1:
+                raise RuntimeError(f"{spec.file}: the download keeps failing ({e}); "
+                                   "it goes on from where it stopped next time") from e
+            time.sleep(RETRY_S * 2 ** attempt)
     if digest.hexdigest() != spec.sha256:
         part.unlink()
         raise RuntimeError(f"{spec.file}: download is corrupt (SHA-256 mismatch)")
     part.replace(target)
+
+
+def _resume(spec: Spec, part: Path, progress):
+    """Bring `part` to the whole file, asking only for what it lacks; its SHA-256 so far."""
+    digest = hashlib.sha256()
+    have = part.stat().st_size if part.exists() else 0
+    if have > spec.size:  # not a piece of this file
+        part.unlink()
+        have = 0
+    if have:
+        with open(part, "rb") as f:
+            while chunk := f.read(1 << 20):
+                digest.update(chunk)
+    if have == spec.size:  # whole already: an earlier run stopped before checking it
+        return digest
+    headers = {"Range": f"bytes={have}-"} if have else {}
+    with urllib.request.urlopen(urllib.request.Request(spec.url, headers=headers), timeout=30) as r:
+        if have and r.status != 206:  # the server sends the whole file instead
+            have, digest = 0, hashlib.sha256()
+        length = int(r.headers.get("Content-Length", 0))
+        total = have + length if length else spec.size
+        done = have
+        progress(done, total)
+        with open(part, "ab" if have else "wb") as f:
+            while chunk := r.read(1 << 20):
+                f.write(chunk)
+                digest.update(chunk)
+                done += len(chunk)
+                progress(done, total)
+    if done != spec.size:
+        raise ConnectionError(f"the connection closed at {done} of {spec.size} bytes")
+    return digest
 
 
 def delete(spec: Spec) -> None:

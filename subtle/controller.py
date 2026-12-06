@@ -86,7 +86,8 @@ class Controller:
         threading.Thread(target=self._fetch, daemon=True).start()
 
     def busy(self) -> bool:
-        """Something runs that an update must not cut short (a download would start over)."""
+        """Something runs that an update must not cut short (a download, which would go on
+        from where it stopped, but only once the updated app is started again)."""
         with self.lock:
             downloading = bool(self.downloads)
         return downloading or self._busy()
