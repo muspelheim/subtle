@@ -71,7 +71,7 @@
       <p>If your browser says the file is not commonly downloaded, open the download's menu and choose to keep it. Take the installer only from the Download button on this site, which points to <code>updates.subtle.appkin.dev</code>. Once installed, Subtle checks every update itself: an update must carry Appkin's signature for that exact version, or it is refused.</p>
 
       <h2 id="models">The first start and the models</h2>
-      <p>The installer is small because the models are not in it. The first start downloads about 1.6 GB of speech models, the one dictation needs first; until it is there, the dictation pill shows how far it is. It also asks where the language model runs. If you choose Gemma 4 E4B on your PC, it follows: 5.2 GB, and llama.cpp, 40 MB, which runs it, about 7 GB in all. With your own API key, or Later, nothing more is downloaded. The sidebar shows which file is downloading and how far it is. Each file is checked against its SHA-256 before it is used.</p>
+      <p>The installer is small because the models are not in it. The first start downloads about 1.6 GB of speech models, the one dictation needs first; until it is there, the dictation pill shows how far it is. It also asks where the language model runs. If you choose Gemma 4 E4B on your PC, it follows: 5.2 GB, and llama.cpp, 40 MB, which runs it, about 7 GB in all. With your own API key, Claude Code or Codex, or Later, nothing more is downloaded. The sidebar shows which file is downloading and how far it is. Each file is checked against its SHA-256 before it is used.</p>
       <ul>
         <li><strong>Interrupted?</strong> A dropped connection is tried again a few times, and the download goes on from where it stopped. If it still fails, it goes on from there the next time Subtle starts: right-click the tray icon, choose Quit, and open Subtle again.</li>
         <li><strong>Behind a proxy?</strong> Downloads follow Windows' proxy settings. A firewall has to let Subtle reach <code>huggingface.co</code>, <code>github.com</code> and their download servers.</li>
@@ -94,14 +94,14 @@
       <p>Subtle runs its models on the graphics card through Vulkan, and on the processor when there is no card. The sidebar says where they run:</p>
       <ul>
         <li><strong>Models · Vulkan</strong> or <strong>Models · CPU</strong> for speech recognition;</li>
-        <li><strong>Translator ready</strong>, or <strong>Translator on CPU, slower</strong>, for the language model. It moves to the processor when the card has no room left for it, and Settings › Language model says so. With an API key it reads <strong>Translator · Anthropic</strong> (or your provider) instead.</li>
+        <li><strong>Translator ready</strong>, or <strong>Translator on CPU, slower</strong>, for the language model. It moves to the processor when the card has no room left for it, and Settings › Language model says so. With an API key, Claude Code or Codex it names that instead: <strong>Translator · Anthropic</strong>, <strong>Translator · Claude Code</strong>.</li>
       </ul>
       <p>Each dictation on the Dictation page lists how long each step took, and adds “speech model on the CPU” or “language model on the CPU” when that model ran entirely on the processor.</p>
       <ul>
         <li><strong>Suddenly slow?</strong> When a game, a browser or the Windows desktop after a game holds the video memory, Windows keeps part of the language model in ordinary memory and it gets 5–7 times slower. Close what holds the memory, or restart Windows.</li>
-        <li><strong>Translator offline?</strong> Settings › Language model › Retry starts the language model again. With an API key there, press Test: it says what the provider answered.</li>
+        <li><strong>Translator offline?</strong> Settings › Language model › Retry starts the language model again. With an API key, Claude Code or Codex there, press Test: it says what the provider answered, or why the program would not run.</li>
         <li><strong>Want the memory back sooner, or never freed?</strong> Settings › GPU memory › Unload models: after 5 minutes unused by default, or after 15 minutes, an hour, or never.</li>
-        <li><strong>No graphics card?</strong> Choose Word for word with no translation for dictation: it needs no language model, and the text arrives in about a second. Or give translation, polishing and notes to an API with your own key, in Settings › Language model.</li>
+        <li><strong>No graphics card?</strong> Choose Word for word with no translation for dictation: it needs no language model, and the text arrives in about a second. Or give translation, polishing and notes to an API with your own key, or to Claude Code or Codex if you are signed in to one, in Settings › Language model.</li>
       </ul>
 
       <h2 id="hotkeys">Hotkeys and full-screen apps</h2>

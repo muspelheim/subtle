@@ -10,6 +10,7 @@ const S = {
   lines: [], partials: {}, sessions: [], dictation: [], downloads: {},
   file: { lines: [], name: "", stage: "", progress: 0, running: false },
   providers: [], llmTest: null, platform: "", error: "", folder: "",
+  harnesses: [], found: null, looking: false,  // agent CLIs (subtle/harness.py); which are installed, once looked
   suggestedTarget: null, gpu: null, legal: false,  // the welcome's suggestions; Settings › About
   welcome: { target: undefined, llm: "local", provider: "anthropic" },  // its answers until Start
 };
@@ -278,7 +279,7 @@ const RENDER = {
     $("#model-list").innerHTML =
       `${head}<div class="section">Live preview</div>${S.models.filter((m) => m.role === "live").map(row).join("")}` +
       `<div class="section">Final pass</div>${S.models.filter((m) => m.role === "final").map(row).join("")}` +
-      `<div class="section">Language model${S.settings.llm_provider && S.settings.llm_provider !== "local" ? " · not used while Settings › Language model is an API" : ""}</div>` +
+      `<div class="section">Language model${S.settings.llm_provider && S.settings.llm_provider !== "local" ? " · not used: Settings › Language model runs it elsewhere" : ""}</div>` +
       S.models.filter((m) => m.role === "llm").map(row).join("");
   },
 
@@ -332,6 +333,7 @@ const RENDER = {
 
   settings() {
     const s = S.settings;
+    if (S.found === null && S.view === "settings") lookForHarnesses();
     const toggle = (key) => `<button class="toggle ${s[key] ? "on" : ""}" data-toggle="${key}"></button>`;
     const select = (key, items) => `<select data-set="${key}">${items.map(([v, l]) => `<option value="${esc(v)}" ${String(s[key] ?? "") === String(v) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
     const row = (title, about, control) => `<div class="row"><div class="what"><b>${title}</b><div>${about}</div></div>${control}</div>`;
@@ -393,22 +395,44 @@ const RENDER = {
   },
 };
 
-// Settings › Language model: Gemma on this computer, or an API with the user's own key (subtle/cloud.py).
+// Settings › Language model: Gemma on this computer, an API with the user's own key (subtle/cloud.py),
+// or an agent CLI the user is signed in to (subtle/harness.py).
 function llmRows(row, select, translator) {
   const s = S.settings, id = s.llm_provider || "local";
   const gemma = S.models.find((m) => m.role === "llm")?.name || "Gemma";
-  const runsOn = row("Runs on", "Translation, polished dictation and meeting notes. On this computer nothing leaves it. With an API key, the text of each request (a line, a dictation, a transcript) goes to that provider and is billed to your key; the audio never does.",
-    select("llm_provider", [["none", "Not chosen yet"], ["local", `This computer (${gemma}, ${GEMMA_SIZE})`], ...S.providers.map((p) => [p.id, p.name])]));
+  const missing = (h) => S.found && !S.found[h.id] ? ", not found" : "";
+  const runsOn = row("Runs on", "Translation, polished dictation and meeting notes. On this computer nothing leaves it. With an API key, or a command-line agent you are signed in to, the text of each request (a line, a dictation, a transcript) goes to that company, billed to your key or counted against your plan; the audio never does.",
+    select("llm_provider", [["none", "Not chosen yet"], ["local", `This computer (${gemma}, ${GEMMA_SIZE})`],
+      ...S.harnesses.map((h) => [h.id, `${h.name} · ${h.plan} plan${missing(h)}`]),
+      ...S.providers.map((p) => [p.id, p.name.endsWith(" API") ? p.name : `${p.name} API`])]));
   if (id === "none") return runsOn + row("Status", "Off: meetings and files are not translated, dictation is typed as said and only when it needs no translating, and there are no notes.", "");
   if (id === "local") return runsOn + row("Status", translator, `<button class="btn small" data-action="retry-translator"><svg><use href="#i-refresh"/></svg>Retry</button>`);
-  const p = S.providers.find((x) => x.id === id) || { name: id, url: "", model: "" };
-  const saved = id in (s.llm_keys || {}), hint = s.llm_keys?.[id], model = s.llm_models?.[id] || p.model, t = S.llmTest;
-  const where = `It is kept in <code>api_keys.json</code> in Subtle’s data folder and sent only to ${p.url ? esc(p.name) : "that server"}.`;
-  const tested = t === "testing" ? "Testing…"
+  const t = S.llmTest;
+  const tested = (what) => t === "testing" ? "Testing…"
     : t?.error ? `<span class="err">${esc(t.error)}</span>`
-    : t ? `It works: “${esc(t.reply)}” in ${t.seconds} s.${t.models.length ? ` ${t.models.length} models to choose from.` : ""}`
+    : t ? `It works: “${esc(t.reply)}” in ${t.seconds} s.${t.models.length && !h ? ` ${t.models.length} models to choose from.` : ""}`
     : S.status.translator !== "ready" ? `<span class="err">${esc(S.status.translator)}</span>`
-    : "Lists the models your key can use and translates one sentence, timed.";
+    : what;
+  const test = (what) => row("Test", tested(what), `<button class="btn small" data-action="llm-test" ${t === "testing" ? "disabled" : ""}>Test</button>`);
+  const h = S.harnesses.find((x) => x.id === id);
+  if (h) {
+    const f = S.found?.[id], model = s.llm_models?.[id] || h.model;
+    const there = S.looking ? `Looking for ${esc(h.name)}…`
+      : !S.found ? ""
+      : !f ? `Not found on this computer${S.platform === "win32" ? " or in WSL" : ""}. Install ${esc(h.name)}, sign in, then Look again.`
+      : `${f.where === "WSL" ? "In WSL" : "On this computer"}: <code>${esc(f.path)}</code>, ${esc(f.version)}. `
+        + (f.signed_in ? `Signed in. ` : `<span class="err">Not signed in: run <code>${esc(h.sign_in)}</code> in a terminal${f.where === "WSL" ? " in WSL" : ""}.</span> `)
+        + `Subtle runs it as installed, headless, once for each request, in an empty folder; the text goes to ${esc(h.company)} and counts against your ${esc(h.plan)} plan’s limits.`;
+    return runsOn
+      + row("Found", there, `<button class="btn small" data-action="harness-look" ${S.looking ? "disabled" : ""}><svg><use href="#i-refresh"/></svg>Look again</button>`)
+      + row("Model", h.model ? `<code>${esc(h.model)}</code> by default: the quickest, and the lightest on your plan. ${h.models.filter((m) => m !== h.model).map((m) => `<code>${esc(m)}</code>`).join(", ")} write better notes, slower.` : `Empty: ${esc(h.name)}’s own default. Any model your plan has.`,
+        `<span class="llm-field"><input type="text" id="llm-model" list="llm-models" value="${esc(model)}" placeholder="${esc(h.name)}’s default" spellcheck="false"></span>
+         <datalist id="llm-models">${h.models.map((m) => `<option value="${esc(m)}">`).join("")}</datalist>`)
+      + test("Translates one sentence through it, timed: a line of a meeting takes about as long.");
+  }
+  const p = S.providers.find((x) => x.id === id) || { name: id, url: "", model: "" };
+  const saved = id in (s.llm_keys || {}), hint = s.llm_keys?.[id], model = s.llm_models?.[id] || p.model;
+  const where = `It is kept in <code>api_keys.json</code> in Subtle’s data folder and sent only to ${p.url ? esc(p.name) : "that server"}.`;
   return runsOn
     + (p.url ? "" : row("Address", "The API’s base URL, the part before <code>/chat/completions</code>: <code>http://localhost:11434/v1</code> for Ollama.",
       `<span class="llm-field"><input type="text" id="llm-url" value="${esc(s.llm_url)}" placeholder="https://…/v1" spellcheck="false"></span>`))
@@ -417,7 +441,7 @@ function llmRows(row, select, translator) {
     + row("Model", p.model ? `${esc(p.name)}’s default is <code>${esc(p.model)}</code>. A smaller model translates sooner.` : "Test lists the models your key can use.",
       `<span class="llm-field"><input type="text" id="llm-model" list="llm-models" value="${esc(model)}" placeholder="Model name" spellcheck="false"></span>
        <datalist id="llm-models">${(t?.models || []).map((m) => `<option value="${esc(m)}">`).join("")}</datalist>`)
-    + row("Test", tested, `<button class="btn small" data-action="llm-test" ${t === "testing" ? "disabled" : ""}>Test</button>`);
+    + test("Lists the models your key can use and translates one sentence, timed.");
 }
 
 // The installed app's updater (app/src/update.rs), as its shell reports it.
@@ -562,10 +586,19 @@ async function load() {
   const st = await api("state");
   Object.assign(S, {
     settings: st.settings, status: st.status, devices: st.devices, models: st.models, languages: st.languages,
-    lines: st.lines, partials: st.partials, sessions: st.sessions, dictation: st.dictations, update: st.update, providers: st.llm_providers, platform: st.platform, claude: st.claude,
+    lines: st.lines, partials: st.partials, sessions: st.sessions, dictation: st.dictations, update: st.update, providers: st.llm_providers, harnesses: st.harnesses, platform: st.platform, claude: st.claude,
     suggestedTarget: st.suggested_target, gpu: st.gpu, legal: st.legal,
   });
   mark("nav", "status", "toolbar", "feed", "models", "history", "dictation", "fileOptions", "files", "settings", "notice", "welcome");
+  if (S.settings.welcome_done === false) lookForHarnesses();  // the welcome offers those it finds
+}
+
+// Which agent CLIs are installed: asked once (in WSL it may start WSL, seconds), again on "Look again".
+async function lookForHarnesses(again = false) {
+  if (S.looking) return;
+  S.looking = true; mark("settings");
+  try { S.found = await api("harnesses", { again }); } catch (err) { toast(err.message, true); S.found = S.found || {}; }
+  S.looking = false; mark("settings", "welcome");
 }
 
 /* ---------------- user actions ---------------- */
@@ -654,6 +687,7 @@ $("#settings-page").addEventListener("click", attempt(async (e) => {
   if (go) { S.view = go.dataset.goto; mark("nav"); }
   if (act?.dataset.action === "retry-translator") await api("retry_translator");
   if (act?.dataset.action === "llm-forget") await api("llm_key", { provider: S.settings.llm_provider, key: null });
+  if (act?.dataset.action === "harness-look") { S.llmTest = null; await lookForHarnesses(true); }
   if (act?.dataset.action === "llm-test") {
     S.llmTest = "testing"; mark("settings");
     try {
@@ -936,6 +970,12 @@ RENDER.welcome = () => {
   const choice = (id, title, about, extra = "") => `<label class="choice ${w.llm === id ? "selected" : ""}">
       <input type="radio" name="welcome-llm" value="${id}" ${w.llm === id ? "checked" : ""}>
       <div><b>${title}</b>${about}${w.llm === id ? extra : ""}</div></label>`;
+  const found = S.harnesses.filter((h) => S.found?.[h.id]).map((h) => {
+    const f = S.found[h.id], wsl = f.where === "WSL";
+    return choice(h.id, `${esc(h.name)}, found ${wsl ? "in WSL" : "on this computer"} <span class="tag good">No key: your ${esc(h.plan)} plan</span>`,
+      `<div class="about">The text of each request goes to ${esc(h.company)} through ${esc(h.name)} and counts against your plan’s limits; the audio never does. A line takes 2–4 s.</div>`
+      + (f.signed_in ? "" : `<div class="about err">Not signed in yet: run <code>${esc(h.sign_in)}</code> in a terminal${wsl ? " in WSL" : ""}.</div>`));
+  }).join("");
   const providers = `<select id="welcome-provider">${S.providers.map((p) => `<option value="${esc(p.id)}" ${p.id === w.provider ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select>`;
   $("#welcome-page").innerHTML = `<div class="welcome">
     <h1>Welcome to Subtle</h1>
@@ -949,6 +989,7 @@ RENDER.welcome = () => {
     <p class="dim">It translates, tidies up dictation and writes notes after a call.</p>
     <div class="choices">
       ${choice("local", `Gemma 4 E4B on this computer · ${GEMMA_SIZE} download`, `<div class="about">Downloaded after the speech models. Nothing you say leaves the computer.</div>${gemmaNote}`)}
+      ${found}
       ${choice("api", "My own API key", `<div class="about">Anthropic, OpenAI, Google or any OpenAI-compatible server. The text of each request goes to that provider and is billed to your key; the audio never does.</div>`, providers)}
       ${choice("none", "Later", `<div class="about">Speech is transcribed; translation, polished dictation and notes wait until you choose in Settings.</div>`)}
     </div>

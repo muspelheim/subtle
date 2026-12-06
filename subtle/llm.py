@@ -7,8 +7,9 @@ native crash included. llama.cpp
 and the model are downloaded on first use, pinned and checked by SHA-256 like
 the speech models. Anything that needs a general instruct model asks `complete()`.
 
-Unless the user chose an API they hold a key for (cloud.py, `use()`): then every
-request goes there, and the local server is neither downloaded nor started. Or
+Unless the user chose an API they hold a key for (cloud.py, `use()`), or an agent
+CLI they signed in to (harness.py): then every request goes there, and the local
+server is neither downloaded nor started. Or
 neither yet (the first start's "Later"): then nothing is downloaded and every
 request is Unavailable, saying where to choose.
 """
@@ -29,7 +30,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-from . import cloud, models as catalog
+from . import cloud, harness, models as catalog
 from .system import integrated_graphics
 
 BUILD = "b12774"  # the build llama.cpp's v1.1.0 release points to
@@ -170,14 +171,14 @@ _state = "stopped"                # stopped | downloading | starting | ready
 _server: Server | None = None
 _stops = 0                        # stop() calls so far: a start that sees it change gives up
 _fetched = ""                     # while downloading: which file, how far ("Gemma 4 E4B, 40%")
-_remote: cloud.Provider | None = None  # the API that answers instead, if the user chose one
+_remote: cloud.Provider | harness.Harness | None = None  # the API or CLI that answers instead, if chosen
 _local = True                     # without one: the local model may be used (not "none chosen")
 _failure: str | None = None       # why that API could not answer last time; None once it does
 _starting = threading.Lock()      # one start at a time
 
 
-def use(provider: cloud.Provider | None, local: bool = True) -> None:
-    """Send every request to `provider`, an API the user holds a key for, or to
+def use(provider: cloud.Provider | harness.Harness | None, local: bool = True) -> None:
+    """Send every request to `provider`, an API the user holds a key for or a CLI, or to
     the local model (None), unless `local` is off: then to none. An API taking over
     stops the local server: its memory is free for the speech models."""
     global _remote, _failure, _local
@@ -200,7 +201,7 @@ def local() -> bool:
         return _remote is None and _local
 
 
-def remote() -> cloud.Provider | None:
+def remote() -> cloud.Provider | harness.Harness | None:
     with _changed:
         return _remote
 
@@ -212,7 +213,7 @@ def failure() -> str | None:
         return _failure
 
 
-def _answered(provider: cloud.Provider, failure: str | None) -> None:
+def _answered(provider: cloud.Provider | harness.Harness, failure: str | None) -> None:
     global _failure
     with _changed:
         if _remote is provider:  # not one chosen since
@@ -220,7 +221,8 @@ def _answered(provider: cloud.Provider, failure: str | None) -> None:
 
 
 def name() -> str:
-    """The model that answers, as the user knows it: "Gemma 4 E4B", "claude-opus-5-5 · Anthropic"."""
+    """The model that answers, as the user knows it: "Gemma 4 E4B", "claude-opus-5-5 · Anthropic",
+    "haiku · Claude Code"."""
     provider = remote()
     if provider is None:
         return MODEL.name if chosen() else "no language model"
@@ -392,8 +394,9 @@ def complete(system: str, user: str, max_tokens: int = 512, temperature: float =
     if not local_ok:
         raise Unavailable(NOT_CHOSEN)
     if provider is not None:
+        ask = harness.ask if isinstance(provider, harness.Harness) else cloud.ask
         try:
-            answer = cloud.ask(provider, system, user, schema, effort, timeout)
+            answer = ask(provider, system, user, schema, effort, timeout)
         except cloud.Unreachable as e:
             _answered(provider, str(e))
             raise Unavailable(str(e)) from None

@@ -86,6 +86,8 @@
       <p>Subtle's window is drawn by Microsoft Edge WebView2, which is part of Windows 11 and current versions of Windows 10. If it is missing, the installer downloads Microsoft's WebView2 installer from Microsoft and runs it.</p>
       <h3>4. A language model provider, only if you add your key</h3>
       <p>Translation, polishing and notes run on your PC by default. In Settings › Language model you can choose an API with your own key instead: Anthropic, OpenAI, Google Gemini, OpenRouter, or another OpenAI-compatible server at an address you enter. From then on, until you choose “This computer” again, Subtle sends that provider the text each of these tasks needs: a line of a meeting with the two before it and your vocabulary, a dictation, or the transcript of a meeting for its notes. Your audio is never sent. The provider handles that text under its own terms and privacy policy, and bills your key; we see none of it. Your key goes only to that provider. These requests follow Windows' proxy settings, except to a server on your own PC.</p>
+      <h3>5. Claude Code or Codex, only if you choose it</h3>
+      <p>If Claude Code or Codex is installed on your PC (on Windows, also in WSL), Settings › Language model and the first start offer it. To find it, Subtle asks it for its version and whether you are signed in, and nothing else; on Windows, looking in WSL may start WSL. If you choose it, Subtle runs it, as you installed it, for each of the tasks above and hands it the same text an API would get. It sends that text to Anthropic or OpenAI under your own plan and its terms, and it counts against your plan’s limits. Your audio is never sent. Subtle never sees or keeps your sign-in: the program signs in on its own.</p>
       <h3>Nothing else</h3>
       <p>No analytics, no crash reports, no usage statistics, no sign-in. Send feedback, in Settings › About, only opens a new email in your own mail app, with your Subtle version, Windows version, graphics card and models filled in for you to read; nothing leaves until you send it. Subtle's own servers on your PC, which show its window and run the language model, listen on <code>127.0.0.1</code> only, so no other computer can reach them, and each needs a key made afresh at every start.</p>
 
@@ -116,7 +118,7 @@
       <h2 id="rights">Your rights</h2>
       <p>You can ask what we hold about you, have it corrected or deleted, or object to its use: write to <a href="mailto:hello@appkin.dev">hello@appkin.dev</a>. You may also complain to a data protection authority; in Poland that is the President of the Personal Data Protection Office (UODO). You do not have to give us any data to use Subtle.</p>
 
-      <p class="updated">Last updated on 6 December 2026.</p>
+      <p class="updated">Last updated on 7 December 2026.</p>
     </div>
   </div>
 </main>

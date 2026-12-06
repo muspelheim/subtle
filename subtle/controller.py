@@ -18,7 +18,8 @@ from difflib import SequenceMatcher
 from functools import partial
 from pathlib import Path
 
-from . import asr, cloud, dictation, languages, llm, mcp, models as catalog, notes, rules, store, system, translate
+from . import (asr, cloud, dictation, harness, languages, llm, mcp, models as catalog, notes, rules, store, system,
+               translate)
 from .pipeline import LiveSession
 from .record import Recorder, markdown
 from .settings import Settings
@@ -544,6 +545,8 @@ class Controller:
             "languages": {"speech": languages.SPEECH, "target": languages.TARGET},
             "llm_providers": [{"id": k, "name": p.name, "url": p.url, "model": p.model}
                               for k, p in cloud.PROVIDERS.items()],
+            "harnesses": [{"id": k, "name": h.name, "plan": h.plan, "company": h.company, "models": h.models,
+                           "model": h.model, "sign_in": h.sign_in} for k, h in harness.HARNESSES.items()],
             "lines": lines,
             "partials": partials,
             "sessions": self.session_list(),
@@ -576,14 +579,23 @@ class Controller:
         self.emit("settings", **self.public_settings())
         return self.public_settings()
 
-    # ---- the language model: on this computer, or an API --------------------------
+    # ---- the language model: on this computer, an API, or an agent CLI --------------
 
-    def _use_llm(self) -> cloud.Provider | None:
-        """Tell llm what the settings choose: an API, the local model, or none ("none")."""
+    def _use_llm(self) -> cloud.Provider | harness.Harness | None:
+        """Tell llm what the settings choose: an API, a CLI, the local model, or none ("none")."""
         s = self.settings.snapshot()
-        chosen = cloud.provider(s["llm_provider"], s["llm_models"], s["llm_url"])
+        chosen = (cloud.provider(s["llm_provider"], s["llm_models"], s["llm_url"])
+                  or harness.provider(s["llm_provider"], s["llm_models"]))
         llm.use(chosen, local=s["llm_provider"] == "local")
         return chosen
+
+    def api_harnesses(self, again: bool = False) -> dict:
+        """The agent CLIs installed and where (this computer, WSL), signed in or not:
+        looked for once (WSL may need to start), again on asking."""
+        found = harness.detect(again)
+        self.emit("status", **self.status())  # a chosen one found, or not, says so
+        return {k: {"where": f.where, "path": f.path, "version": f.version, "signed_in": f.signed_in}
+                for k, f in found.items()}
 
     def _switch_llm(self) -> None:
         """Use what the settings choose now. On the local model again (or at last), it
@@ -625,19 +637,27 @@ class Controller:
 
     def api_llm_test(self) -> dict:
         """Try the chosen API: the models its key can use (to pick one from), and one
-        short translation, timed. `error`: why it would not answer."""
+        short translation, timed. A CLI: looked for again, then the translation.
+        `error`: why it would not answer."""
         api = llm.remote()
         if api is None:
             raise RuntimeError("Choose an API first")
         result = {"models": [], "reply": None, "seconds": None, "error": None}
-        if not api.url or not (api.key or api.id == "custom"):
+        if isinstance(api, harness.Harness):
+            harness.detect(again=True)  # installed or signed in since
+            result["models"] = list(api.spec.models)
+            if why := api.problem():
+                self.emit("status", **self.status())
+                return {**result, "error": why}
+        elif not api.url or not (api.key or api.id == "custom"):
             return {**result, "error": api.problem()}  # nothing to try with
-        try:
-            result["models"] = cloud.models(api)
-        except Exception as e:  # a server may list none: the translation below tells
-            result["error"] = str(e)
-        if not api.model:
-            return {**result, "error": result["error"] or api.problem()}
+        else:
+            try:
+                result["models"] = cloud.models(api)
+            except Exception as e:  # a server may list none: the translation below tells
+                result["error"] = str(e)
+            if not api.model:
+                return {**result, "error": result["error"] or api.problem()}
         start = time.monotonic()
         try:
             result["reply"] = translate.translate("Good morning, everyone. Shall we start?", "en-US", "de", timeout=60)
