@@ -71,9 +71,9 @@
       <p>If your browser says the file is not commonly downloaded, open the download's menu and choose to keep it. Take the installer only from the Download button on this site, which points to <code>updates.subtle.appkin.dev</code>. Once installed, Subtle checks every update itself: an update must carry Appkin's signature for that exact version, or it is refused.</p>
 
       <h2 id="models">The first start and the models</h2>
-      <p>The installer is small because the models are not in it. The first start downloads about 1.6 GB of speech models, then the 5.2 GB language model and llama.cpp, 40 MB, which runs it: about 7 GB in all. The sidebar shows which file is downloading and how far it is. Each file is checked against its SHA-256 before it is used.</p>
+      <p>The installer is small because the models are not in it. The first start downloads about 1.6 GB of speech models, the one dictation needs first; until it is there, the dictation pill shows how far it is. It also asks where the language model runs. If you choose Gemma 4 E4B on your PC, it follows: 5.2 GB, and llama.cpp, 40 MB, which runs it, about 7 GB in all. With your own API key, or Later, nothing more is downloaded. The sidebar shows which file is downloading and how far it is. Each file is checked against its SHA-256 before it is used.</p>
       <ul>
-        <li><strong>Interrupted?</strong> The file that was downloading starts over when Subtle starts again: right-click the tray icon, choose Quit, and open Subtle again.</li>
+        <li><strong>Interrupted?</strong> A dropped connection is tried again a few times, and the download goes on from where it stopped. If it still fails, it goes on from there the next time Subtle starts: right-click the tray icon, choose Quit, and open Subtle again.</li>
         <li><strong>Behind a proxy?</strong> Downloads follow Windows' proxy settings. A firewall has to let Subtle reach <code>huggingface.co</code>, <code>github.com</code> and their download servers.</li>
         <li><strong>Other final models</strong>, such as Qwen3-ASR 1.7B or Whisper Large v3 Turbo, download from the Models page when you ask for them. Click one to use it; during a meeting, the switch waits until the meeting ends.</li>
       </ul>

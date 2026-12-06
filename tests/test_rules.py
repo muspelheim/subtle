@@ -1,3 +1,4 @@
+import re
 from functools import partial
 from types import SimpleNamespace
 
@@ -299,16 +300,39 @@ def test_polish_names_the_language_to_write(complete, lang, target, says):
     assert says in complete.calls[0].system
 
 
-def test_without_the_language_model_what_was_said_is_typed(monkeypatch):
+def test_without_the_language_model_what_was_said_is_typed_if_it_needs_no_translating(monkeypatch):
     def down(*a, **k):
         raise llm.Unavailable("The language model is not running")
 
     monkeypatch.setattr(llm, "complete", down)
     monkeypatch.setattr(dictation, "translate", lambda *a: pytest.fail("no second wait for the same model"))
     c = FakeController()
-    assert Dictation(c, None).typed("запусти сервер", "ru-RU", {}) == ("запусти сервер", "not polished")
+    assert Dictation(c, None).typed("start the server", "en-US", {}) == ("start the server", "not polished")
     assert [e for e in c.events if "error" in e] == [
         {"state": "working", "error": "Typed as said: The language model is not running"}]
+
+
+@pytest.mark.parametrize("why", ["Downloading the language model (Gemma 4 E4B, 40%)", llm.NOT_CHOSEN])
+def test_without_the_language_model_what_needs_translating_is_not_typed(monkeypatch, why):
+    def down(*a, **k):
+        raise llm.Unavailable(why)
+
+    monkeypatch.setattr(llm, "complete", down)
+    monkeypatch.setattr(dictation, "translate", lambda *a, **k: pytest.fail("no second wait for the same model"))
+    with pytest.raises(dictation.Untyped, match=re.escape(why)):
+        Dictation(FakeController(), None).typed("запусти сервер", "ru-RU", {})
+    monkeypatch.setattr(dictation, "translate", lambda *a, **k: (_ for _ in ()).throw(llm.Unavailable(why)))
+    with pytest.raises(dictation.Untyped, match="40%|Settings"):  # word for word: the same
+        Dictation(FakeController(dictation_style="exact"), None).typed("запусти сервер", "ru-RU", {})
+
+
+def test_a_translation_that_fails_is_not_typed(monkeypatch):
+    def broken(*a, **k):
+        raise RuntimeError("Language model: HTTP 500")
+
+    monkeypatch.setattr(dictation, "translate", broken)
+    with pytest.raises(dictation.Untyped, match="not translated: Language model: HTTP 500"):
+        Dictation(FakeController(dictation_style="exact"), None).typed("запусти сервер", "ru-RU", {})
 
 
 def test_an_answer_instead_of_the_text_falls_back_to_the_exact_style(complete, monkeypatch):

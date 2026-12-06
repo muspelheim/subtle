@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from subtle import llm, models, notes, store
+from fakes import choose
 
 FIXTURE = json.loads((Path(__file__).parent / "notes_meeting.json").read_text(encoding="utf-8"))
 
@@ -396,6 +397,7 @@ def app(data, monkeypatch):
     """A controller with a finished meeting in the store, the language model faked as up."""
     from subtle.controller import Controller
 
+    choose(data)
     c = Controller()
     events = []
     c.listeners.append(events.append)

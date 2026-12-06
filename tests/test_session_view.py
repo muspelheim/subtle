@@ -5,6 +5,8 @@ import pytest
 from subtle import models, store
 from subtle.controller import Controller
 
+from fakes import choose
+
 
 @pytest.fixture(autouse=True)
 def data(tmp_path, monkeypatch):
@@ -58,9 +60,10 @@ def test_claude_settings(data):
     assert result["changed"] and "subtle" in json.loads(open(setup["desktop"], encoding="utf-8").read())["mcpServers"]
 
 
-def test_a_dead_language_model_shows_in_the_status(monkeypatch):
+def test_a_dead_language_model_shows_in_the_status(monkeypatch, data):
     from subtle import llm
 
+    choose(data)
     c = Controller()
     c.translator = "ready"
     monkeypatch.setattr(llm, "running", lambda: True)
@@ -69,21 +72,24 @@ def test_a_dead_language_model_shows_in_the_status(monkeypatch):
     assert c.status()["translator"].startswith("error:")
 
 
-def test_a_translator_on_the_cpu_says_so_in_the_status(monkeypatch):
+def test_a_translator_on_the_cpu_says_why_in_the_status(monkeypatch):
     from subtle import llm
 
     c = Controller()
     monkeypatch.setattr(llm, "on_cpu", lambda: None)
-    assert c.status()["translator_cpu"] is False
+    assert c.status()["translator_cpu"] is None
     monkeypatch.setattr(llm, "on_cpu", lambda: "ggml_vulkan: out of memory")  # fell back from the GPU
-    assert c.status()["translator_cpu"] is True
+    assert c.status()["translator_cpu"] == "the GPU could not load it"
+    monkeypatch.setattr(llm, "on_cpu", lambda: llm.INTEGRATED)  # there from the start
+    assert c.status()["translator_cpu"] == llm.INTEGRATED
 
 
-def test_a_failed_language_model_is_not_restarted_by_every_dictation(monkeypatch):
+def test_a_failed_language_model_is_not_restarted_by_every_dictation(monkeypatch, data):
     from subtle import llm
     starts = []
     monkeypatch.setattr(llm, "downloaded", lambda: True)
     monkeypatch.setattr(Controller, "_prepare_translator", lambda self: starts.append(1))
+    choose(data)
     c = Controller()
     c.translator = "idle"  # unloaded: start it
     c.prepare_llm()

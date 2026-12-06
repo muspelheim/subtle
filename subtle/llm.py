@@ -8,7 +8,9 @@ and the model are downloaded on first use, pinned and checked by SHA-256 like
 the speech models. Anything that needs a general instruct model asks `complete()`.
 
 Unless the user chose an API they hold a key for (cloud.py, `use()`): then every
-request goes there, and the local server is neither downloaded nor started.
+request goes there, and the local server is neither downloaded nor started. Or
+neither yet (the first start's "Later"): then nothing is downloaded and every
+request is Unavailable, saying where to choose.
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ import zipfile
 from pathlib import Path
 
 from . import cloud, models as catalog
+from .system import integrated_graphics
 
 BUILD = "b12774"  # the build llama.cpp's v1.1.0 release points to
 RUNTIME = catalog.Spec(
@@ -61,7 +64,13 @@ _direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 class Unavailable(Exception):
-    """The language model is not running: not started, stopped, or still downloading."""
+    """The language model is not running: not started, stopped, still downloading, or none chosen."""
+
+
+NOT_CHOSEN = "No language model chosen: pick one in Settings › Language model"
+# Why it runs on the CPU from the start: integrated graphics have no memory of their own,
+# and the 5 GB it would take there is shared memory the speech models run in.
+INTEGRATED = "this computer has integrated graphics only"
 
 
 class Server:
@@ -162,20 +171,33 @@ _server: Server | None = None
 _stops = 0                        # stop() calls so far: a start that sees it change gives up
 _fetched = ""                     # while downloading: which file, how far ("Gemma 4 E4B, 40%")
 _remote: cloud.Provider | None = None  # the API that answers instead, if the user chose one
+_local = True                     # without one: the local model may be used (not "none chosen")
 _failure: str | None = None       # why that API could not answer last time; None once it does
 _starting = threading.Lock()      # one start at a time
 
 
-def use(provider: cloud.Provider | None) -> None:
+def use(provider: cloud.Provider | None, local: bool = True) -> None:
     """Send every request to `provider`, an API the user holds a key for, or to
-    the local model (None). An API taking over stops the local server: its memory
-    is free for the speech models."""
-    global _remote, _failure
+    the local model (None), unless `local` is off: then to none. An API taking over
+    stops the local server: its memory is free for the speech models."""
+    global _remote, _failure, _local
     with _changed:
-        _remote, _failure = provider, None
+        _remote, _failure, _local = provider, None, local or provider is not None
         _changed.notify_all()
-    if provider is not None:
+    if provider is not None or not local:
         stop()
+
+
+def chosen() -> bool:
+    """A language model is chosen: an API, or the local one."""
+    with _changed:
+        return _local
+
+
+def local() -> bool:
+    """The local model is the one chosen."""
+    with _changed:
+        return _remote is None and _local
 
 
 def remote() -> cloud.Provider | None:
@@ -201,7 +223,7 @@ def name() -> str:
     """The model that answers, as the user knows it: "Gemma 4 E4B", "claude-opus-5-5 · Anthropic"."""
     provider = remote()
     if provider is None:
-        return MODEL.name
+        return MODEL.name if chosen() else "no language model"
     return f"{provider.model} · {provider.name}" if provider.model else provider.name
 
 
@@ -216,6 +238,8 @@ def downloaded() -> bool:
 
 def download(progress=lambda spec, done, total: None) -> None:
     """Fetch what start() needs without starting it."""
+    if not chosen():
+        raise Unavailable(NOT_CHOSEN)
     runtime(lambda done, total: progress(RUNTIME, done, total))
     catalog.ensure(MODEL, lambda done, total: progress(MODEL, done, total))
 
@@ -249,10 +273,13 @@ def _unpack(folder: Path, progress) -> None:
 def start(progress=lambda spec, done, total: None) -> None:
     """Download what is missing, start the server and wait until it answers.
     Returns at once if it runs already, or an API answers instead. Raises
-    Unavailable if stop() came meanwhile, anything else if it could not start."""
+    Unavailable if stop() came meanwhile, anything else if it could not start
+    (RuntimeError(NOT_CHOSEN) when no language model is chosen)."""
     global _state, _server, _fetched
     if remote() is not None:
         return
+    if not chosen():
+        raise RuntimeError(NOT_CHOSEN)
     with _starting:
         with _changed:
             if _state == "ready" and _server.proc.poll() is None:
@@ -284,12 +311,13 @@ def _launch(stops: int, progress) -> None:
     global _state
     exe = runtime(lambda done, total: _fetching(RUNTIME, done, total, progress))
     model = catalog.ensure(MODEL, lambda done, total: _fetching(MODEL, done, total, progress))
+    cpu = INTEGRATED if integrated_graphics() else None
     try:
-        _serve(stops, exe, model)
+        _serve(stops, exe, model, cpu)
     except Exception:
         with _changed:
             failed = _server
-        if failed is None or failed.proc.poll() is None:  # stopped meanwhile, or it hangs
+        if cpu or failed is None or failed.proc.poll() is None:  # on the CPU already, stopped meanwhile, or it hangs
             raise
         # It exited on the GPU: mostly no room left there after the speech models.
         # The CPU is slower, but it has the memory.
@@ -341,7 +369,7 @@ def running() -> bool:
 
 
 def on_cpu() -> str | None:
-    """Why the running server is on the CPU: the GPU's last words. None on the GPU."""
+    """Why the running server is on the CPU: INTEGRATED, or the GPU's last words. None on the GPU."""
     with _changed:
         return _server.cpu if _state == "ready" else None
 
@@ -360,7 +388,9 @@ def complete(system: str, user: str, max_tokens: int = 512, temperature: float =
     thinks ("low" for a sentence, "medium" for notes; None: the model's default).
     Unavailable when the API cannot answer at all (no key, refused, offline)."""
     with _changed:
-        provider = _remote
+        provider, local_ok = _remote, _local
+    if not local_ok:
+        raise Unavailable(NOT_CHOSEN)
     if provider is not None:
         try:
             answer = cloud.ask(provider, system, user, schema, effort, timeout)

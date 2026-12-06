@@ -38,3 +38,14 @@ def name(code: str | None) -> str | None:
     if code in SPEECH:
         return SPEECH[code].split(" (")[0]
     return TARGET.get(code) or TARGET.get(base(code))
+
+
+def suggest_target(locales: list[str]) -> str | None:
+    """What meetings are best translated into for someone whose system speaks
+    `locales` (most wanted first): the first that is not English and can be a
+    target. None when English is all there is: their calls need no translation."""
+    for locale in locales:
+        found = next((code for code in TARGET if base(code) == base(locale)), None)
+        if found and found != "en":
+            return found
+    return None

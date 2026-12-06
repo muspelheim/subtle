@@ -189,6 +189,37 @@ def test_a_server_that_exits_on_the_gpu_runs_on_the_cpu(fake, monkeypatch):
 
 
 @posix_only
+def test_on_integrated_graphics_it_runs_on_the_cpu_from_the_start(fake, monkeypatch):
+    monkeypatch.setattr(llm, "integrated_graphics", lambda: True)
+    monkeypatch.setenv("FAKE_GPU_EXIT", "the GPU was tried")
+    llm.start()
+    args = json.loads((fake / "args.json").read_text())
+    assert args[args.index("--device") + 1] == "none" and llm.on_cpu() == llm.INTEGRATED
+    assert "the GPU was tried" not in (fake / "llama-server.log").read_text()
+
+
+@posix_only
+def test_on_integrated_graphics_a_failed_start_is_not_tried_again(fake, monkeypatch):
+    monkeypatch.setattr(llm, "integrated_graphics", lambda: True)
+    monkeypatch.setenv("FAKE_EXIT", "error: not enough memory")
+    with pytest.raises(RuntimeError, match="not enough memory"):
+        llm.start()
+
+
+def test_with_no_language_model_chosen_nothing_is_downloaded_started_or_asked(fake, monkeypatch):
+    monkeypatch.setattr(llm, "runtime", lambda progress: pytest.fail("llama.cpp was downloaded"))
+    llm.use(None, local=False)
+    assert not llm.chosen() and not llm.local() and llm.name() == "no language model"
+    with pytest.raises(llm.Unavailable, match="Settings › Language model"):
+        llm.download()
+    with pytest.raises(RuntimeError, match="Settings › Language model"):
+        llm.start()
+    with pytest.raises(llm.Unavailable, match="Settings › Language model"):
+        llm.complete("", "hello")
+    assert not llm.running()
+
+
+@posix_only
 def test_a_crash_on_the_first_prompt_is_a_failed_start(fake, monkeypatch):
     monkeypatch.setenv("FAKE_CRASH", "GGML_ASSERT failed")
     with pytest.raises(RuntimeError, match="GGML_ASSERT"):  # not Unavailable: that means stop() came

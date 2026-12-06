@@ -4,6 +4,10 @@ Styles: "polish" has the language model write what was said as clean text in the
 dictation language (grammar fixed, fillers and false starts gone, translated in the
 same pass); "exact" types the words as said, translated literally if need be.
 
+Text that had to be translated is never typed untranslated: without the language
+model (none chosen, still downloading, failing) it goes to the history only, and
+the pill says why.
+
 Each dictation is timed step by step (`timings`, seconds): the pill and the
 Dictation page show where the wait went. Unless the user turns it off, each is
 kept (store.py): what was heard word for word, what was typed, the timings, and
@@ -87,6 +91,10 @@ def clear_history() -> None:
     shutil.rmtree(audio_dir(), ignore_errors=True)
 
 
+class Untyped(Exception):
+    """What was said needed translating, and could not be: why."""
+
+
 def _since(start: float) -> float:
     return round(time.monotonic() - start, 3)
 
@@ -118,6 +126,9 @@ class Dictation:
     def press(self) -> None:
         with self.lock:
             if self.capture is not None or self.busy:
+                return
+            if wait := self.controller.speech_wait():  # the first start: its speech model is on its way
+                self.controller.emit("dictation", state="ready", wait=wait)
                 return
             mic = self.controller.dictation_mic()
             if mic is None:
@@ -171,12 +182,15 @@ class Dictation:
                                      "it is muted. Unmute it or pick another mic on the Meeting page.")
                 return
             result = self.run(pcm)
+            untyped = result.pop("untyped") if result else None
             if result:
-                self.paste(result["typed"])
+                if not untyped:
+                    self.paste(result["typed"])
                 result["timings"]["total"] = _since(self.released)
                 result["summary"] = summary(result["timings"], result.pop("problem"))
             self.controller.emit("dictation", state="ready", result=result,
-                                 note=None if result else "Nothing heard")
+                                 note=None if result else "Nothing heard",
+                                 error=f"Not typed: {untyped}" if untyped else None)
             if result and self.controller.settings["keep_dictations"]:
                 self._keep(result, pcm)
         except Exception as e:
@@ -211,14 +225,20 @@ class Dictation:
         text = rules.apply(clean(heard, lang), settings["replacements"])
         if not text:
             return None
-        typed, problem = self.typed(text, lang, timings)
+        untyped = None
+        try:
+            typed, problem = self.typed(text, lang, timings)
+        except Untyped as e:  # kept in the history, typed nowhere
+            typed, problem, untyped = "", "not typed", str(e)
         return {"heard": heard, "text": text, "typed": typed, "lang": lang,
                 "at": datetime.now().isoformat(timespec="milliseconds"), "style": settings["dictation_style"],
-                "target": settings["dictation_target"] or None, "timings": timings, "problem": problem}
+                "target": settings["dictation_target"] or None, "timings": timings, "problem": problem,
+                "untyped": untyped}
 
     def typed(self, text: str, lang: str | None, timings: dict) -> tuple[str, str | None]:
         """What to type for `text` heard in `lang`, and what went wrong if anything.
-        A failure is reported and the next best typed: the exact style, or the text as said."""
+        A failure is reported and the next best typed: the exact style, or the text as
+        said if that is the language to type in. Untyped if it is not."""
         settings = self.controller.settings
         target = settings["dictation_target"]
         translating = bool(target) and languages.base(lang) != languages.base(target)
@@ -231,6 +251,8 @@ class Dictation:
             try:
                 return polish(text, lang, target), None
             except llm.Unavailable as e:  # it could not translate either
+                if translating:
+                    raise Untyped(str(e)) from None
                 self.controller.emit("dictation", state="working", error=f"Typed as said: {e}")
                 return text, "not polished"
             except Exception as e:
@@ -243,9 +265,10 @@ class Dictation:
             start = time.monotonic()
             try:
                 typed = translate(text, lang, target, terms=settings["vocabulary"])
-            except Exception as e:  # type what was said rather than nothing
-                self.controller.emit("dictation", state="working", error=f"Not translated: {e}")
-                return text, "not translated"
+            except llm.Unavailable as e:  # none chosen, downloading, not running: it says which
+                raise Untyped(str(e)) from None
+            except Exception as e:
+                raise Untyped(f"not translated: {e}") from None
             finally:
                 timings["translate"] = _since(start)
             if SequenceMatcher(None, text.lower(), typed.lower()).ratio() < 0.8:
@@ -280,6 +303,6 @@ class Dictation:
                 w.setframerate(SAMPLE_RATE)
                 w.writeframes((np.clip(pcm, -1.0, 1.0) * 32767).astype(np.int16).tobytes())
             store.add_dictation(result["at"], result["lang"], result["heard"], result["text"], result["typed"],
-                                result["style"], result["target"], name, result["timings"])
+                                result["style"], result["target"], name, result["timings"])  # typed "": not typed
         except Exception as e:  # it was typed: losing the history entry is not worth more than a note
             self.controller.emit("error", message=f"Dictation not kept in the history: {e}")

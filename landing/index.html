@@ -331,8 +331,8 @@
         <ol class="steps">
           <li><b>Windows may ask you to confirm.</b> The installer is not code-signed, so SmartScreen can say “Windows protected your PC” and name an unknown publisher. Click More info, then Run anyway. <a href="/support/#smartscreen">Why, and what else to check</a></li>
           <li><b>It installs for your account only,</b> in <code>%LOCALAPPDATA%\Subtle</code>, without asking for administrator rights.</li>
-          <li><b>The first start downloads the models:</b> about 1.6 GB for speech recognition, then 5.2 GB for the language model and 40 MB for llama.cpp. The sidebar shows the progress, and each file is checked against its SHA-256 before it is used.</li>
-          <li><b>Pick your languages and press Start,</b> or <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>M</kbd> from any app. If you record a meeting, tell the people in it.</li>
+          <li><b>The first start downloads the speech models,</b> about 1.6 GB, and asks two things: the language to translate your calls into, and where the language model runs. Gemma 4 E4B on your PC adds 5.2 GB, and 40 MB for llama.cpp; your own API key or “Later” downloads nothing more. The sidebar shows the progress, an interrupted download goes on where it stopped, and each file is checked against its SHA-256 before it is used.</li>
+          <li><b>Press Start,</b> or <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>M</kbd> from any app. If you record a meeting, tell the people in it.</li>
           <li><b>Updates take care of themselves.</b> Subtle checks 20 seconds after it starts and then every hour, and installs a new version once no meeting, dictation or file is in progress. Settings › Updates shows what it found.</li>
         </ol>
       </div>

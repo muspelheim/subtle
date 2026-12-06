@@ -44,6 +44,11 @@
   </aside>
 
   <main>
+    <!-- Welcome: the first start's two questions -->
+    <section class="view" id="view-welcome" hidden>
+      <div class="page" id="welcome-page"></div>
+    </section>
+
     <!-- Meeting -->
     <section class="view" id="view-meeting">
       <header class="toolbar">
@@ -81,6 +86,8 @@
             <label class="field" title="Polished: grammar fixed, fillers and false starts gone. Word for word: as said."><span>Style</span><select id="dictation-style"></select></label>
           </div>
         </div>
+        <label class="try-box"><span>Try it here: click in the box, hold the hotkey and speak</span>
+          <textarea id="dictation-try" rows="3" spellcheck="false"></textarea></label>
         <div class="page-head list-head"><h2>Recent</h2><button class="btn small" id="dictation-clear">Clear history</button></div>
         <div class="list" id="dictation-list"><div class="empty">Nothing dictated yet.</div></div>
       </div>
@@ -153,6 +160,7 @@
     </section>
   </main>
 </div>
+<div class="notice" id="notice" hidden></div>
 <div class="toast" id="toast" hidden></div>
 <script src="app.js"></script>
 </body>

@@ -164,6 +164,8 @@ class Overlay:
         elif state == "working":
             if not event.get("error"):  # a recovered step ("Not polished: ...") is not the end
                 self.show("working", event.get("step") or "Transcribing")
+        elif event.get("wait"):  # not started: what it waits for (the speech model, downloading)
+            self.show("working", _short(event["wait"]), hide_after=3.0)
         elif event.get("error"):
             self.show("error", _short(event["error"]), hide_after=4.0)
         elif result := event.get("result"):
@@ -221,7 +223,8 @@ class Overlay:
     def _draw(self) -> None:
         with self.lock:
             kind, text, levels, phase = self.kind, self.text, list(self.levels), self.phase // 4
-            detail = f"{time.monotonic() - self.since:.1f} s" if kind in ("listening", "working") else self.detail
+            counting = kind in ("listening", "working") and not self.until  # a passing message counts nothing
+            detail = f"{time.monotonic() - self.since:.1f} s" if counting else self.detail
         if kind is None:
             if self.shown:
                 _user32.ShowWindow(self.hwnd, SW_HIDE)

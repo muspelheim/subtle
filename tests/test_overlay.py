@@ -72,6 +72,11 @@ class Recorded(Overlay):
     ([{"state": "ready", "error": "No sound from Mic (X): it is muted. Unmute it."}],
      [("error", "No sound from Mic (X): it is muted", 4.0)]),
     ([{"state": "ready"}], ["hide"]),  # a mis-press: nothing to say
+    ([{"state": "ready", "wait": "Downloading Parakeet Ultra… 40%: dictation works once it is here"}],
+     [("working", "Downloading Parakeet Ultra… 40%: dictation works once it is here", 3.0)]),
+    ([{"state": "ready", "error": "Not typed: Downloading the language model (Gemma 4 E4B, 40%)",
+       "result": {"typed": "", "timings": {"total": 0.2}, "summary": "not typed"}}],
+     [("error", "Not typed: Downloading the language model (Gemma 4 E4B, 40%)", 4.0)]),
 ])
 def test_dictation_events_drive_the_pill(events, expected):
     o = Recorded()
@@ -106,6 +111,11 @@ class FakeController:
 
     def after_use(self):
         pass
+
+    def speech_wait(self):
+        return self.waiting
+
+    waiting = None
 
 
 def test_dictation_reports_the_mic_level_and_its_steps(monkeypatch):
@@ -189,7 +199,35 @@ def test_nothing_heard_and_cancel_say_so(monkeypatch):
     c = FakeController()
     d = Dictation(c, paste=lambda text: None)
     d._finish(np.full(16000, 0.1, np.float32))
-    assert c.events[-1] == {"state": "ready", "result": None, "note": "Nothing heard"}
+    assert c.events[-1] == {"state": "ready", "result": None, "note": "Nothing heard", "error": None}
     d.capture = SimpleNamespace(stop=lambda: None)
     d.cancel()
     assert c.events[-1] == {"state": "ready", "note": "Cancelled"}
+
+
+def test_what_needs_translating_is_kept_not_typed_without_the_language_model(monkeypatch, tmp_path):
+    monkeypatch.setattr(models, "data_dir", lambda: tmp_path)
+    monkeypatch.setattr(dictation, "transcribe", lambda *a: [SimpleNamespace(text="Запусти сервер.", lang="ru-RU")])
+
+    def downloading(*a, **k):
+        raise llm.Unavailable("Downloading the language model (Gemma 4 E4B, 40%)")
+
+    monkeypatch.setattr(llm, "complete", downloading)
+    monkeypatch.setattr(llm, "running", lambda: False)
+    pasted = []
+    c = FakeController(keep_dictations=True)
+    Dictation(c, paste=pasted.append)._finish(np.full(16000, 0.1, np.float32))
+    last = c.events[-1]
+    assert pasted == [] and last["error"] == "Not typed: Downloading the language model (Gemma 4 E4B, 40%)"
+    assert last["result"]["typed"] == "" and last["result"]["summary"].endswith("not typed")
+    [kept] = store.list_dictations()
+    assert (kept["text"], kept["typed"]) == ("Запусти сервер.", "")  # in the history, to copy from
+
+
+def test_a_dictation_waits_for_its_speech_model_without_listening(monkeypatch):
+    c = FakeController()
+    c.waiting = "Downloading Parakeet Ultra… 40%: dictation works once it is here"
+    c.dictation_mic = lambda: pytest.fail("the mic was opened")
+    d = Dictation(c, paste=lambda text: None)
+    d.press()
+    assert c.events == [{"state": "ready", "wait": c.waiting}] and not d.listening

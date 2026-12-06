@@ -1,7 +1,10 @@
-"""Windows integration: start with Windows, the clipboard, one running copy, error boxes."""
+"""Windows integration: start with Windows, the clipboard, one running copy, error boxes,
+the graphics card and the user's languages."""
 
 from __future__ import annotations
 
+import functools
+import os
 import sys
 import time
 from pathlib import Path
@@ -75,6 +78,92 @@ def full_screen() -> bool:
         return False
     screen = monitor.rcMonitor
     return (rect.left, rect.top, rect.right, rect.bottom) == (screen.left, screen.top, screen.right, screen.bottom)
+
+
+# ---- the graphics card and the user's languages -------------------------------
+
+GIB = 1 << 30
+DISCRETE = 2 * GIB  # integrated graphics report a few hundred MB of their own memory at most
+
+
+@functools.cache
+def gpu() -> tuple[str, int] | None:
+    """The graphics card with the most memory of its own: (name, bytes), from DXGI.
+    None without one (a software adapter does not count), or off Windows."""
+    if sys.platform != "win32":
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class GUID(ctypes.Structure):
+        _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD),
+                    ("Data4", ctypes.c_ubyte * 8)]
+
+    class DESC1(ctypes.Structure):  # DXGI_ADAPTER_DESC1
+        _fields_ = [("Description", wintypes.WCHAR * 128), ("VendorId", wintypes.UINT),
+                    ("DeviceId", wintypes.UINT), ("SubSysId", wintypes.UINT), ("Revision", wintypes.UINT),
+                    ("DedicatedVideoMemory", ctypes.c_size_t), ("DedicatedSystemMemory", ctypes.c_size_t),
+                    ("SharedSystemMemory", ctypes.c_size_t), ("AdapterLuid", ctypes.c_int64),
+                    ("Flags", wintypes.UINT)]
+
+    def method(obj, index, *argtypes):  # a COM method by its place in the object's vtable
+        vtable = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+        return ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *argtypes)(vtable[index])
+
+    iid = GUID(0x770AAE78, 0xF26F, 0x4DBA, (ctypes.c_ubyte * 8)(0xA8, 0x29, 0x25, 0x3C, 0x83, 0xD1, 0xB3, 0x87))
+    factory = ctypes.c_void_p()
+    try:
+        dxgi = ctypes.WinDLL("dxgi")
+        if dxgi.CreateDXGIFactory1(ctypes.byref(iid), ctypes.byref(factory)) != 0:  # IDXGIFactory1
+            return None
+    except OSError:
+        return None
+    best = None
+    try:
+        for i in range(16):
+            adapter = ctypes.c_void_p()
+            if method(factory, 12, wintypes.UINT, ctypes.c_void_p)(factory, i, ctypes.byref(adapter)) != 0:
+                break  # EnumAdapters1: DXGI_ERROR_NOT_FOUND after the last one
+            desc = DESC1()
+            ok = method(adapter, 10, ctypes.c_void_p)(adapter, ctypes.byref(desc)) == 0  # GetDesc1
+            method(adapter, 2)(adapter)  # Release
+            if ok and not desc.Flags & 2 and (best is None or desc.DedicatedVideoMemory > best[1]):  # not SOFTWARE
+                best = (desc.Description, desc.DedicatedVideoMemory)
+    finally:
+        method(factory, 2)(factory)
+    return best
+
+
+def integrated_graphics() -> bool:
+    """Windows with no graphics card of its own: integrated graphics, or none."""
+    if sys.platform != "win32":
+        return False
+    found = gpu()
+    return found is None or found[1] < DISCRETE
+
+
+def preferred_languages() -> list[str]:
+    """The languages the user set Windows up with, most wanted first: its display
+    languages, then those of its keyboard layouts ("ru-RU", "pl-PL", "en-US")."""
+    if sys.platform != "win32":
+        lang = os.environ.get("LANG", "").split(".")[0].replace("_", "-")
+        return [lang] if lang and lang not in ("C", "POSIX") else []
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32, user32 = ctypes.WinDLL("kernel32"), ctypes.WinDLL("user32")
+    found = []
+    count, size = wintypes.ULONG(), wintypes.ULONG()
+    if kernel32.GetUserPreferredUILanguages(8, ctypes.byref(count), None, ctypes.byref(size)):  # MUI_LANGUAGE_NAME
+        names = ctypes.create_unicode_buffer(size.value)
+        if kernel32.GetUserPreferredUILanguages(8, ctypes.byref(count), names, ctypes.byref(size)):
+            found += [n for n in names[:size.value].split("\0") if n]
+    layouts = (wintypes.HKL * 64)()
+    for i in range(user32.GetKeyboardLayoutList(64, layouts)):
+        name = ctypes.create_unicode_buffer(85)  # LOCALE_NAME_MAX_LENGTH
+        if kernel32.LCIDToLocaleName((layouts[i] or 0) & 0xFFFF, name, 85, 0):
+            found.append(name.value)
+    return list(dict.fromkeys(found))
 
 
 # ---- clipboard (Win32, text only) ------------------------------------------

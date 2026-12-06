@@ -12,7 +12,7 @@ DEFAULTS = {
     "meeting_device": None,      # device label; None = the default speakers
     "mic_device": None,          # device label; None = Windows' default mic, "off" = none
     "speech_language": None,     # locale such as "en-US"; None = detect
-    "target_language": "ru",     # translation target; None = transcribe only
+    "target_language": None,     # translation target; None = transcribe only. The welcome asks
     # Dictation
     "dictation_language": None,
     "dictation_target": "en",    # None = paste what was said
@@ -21,7 +21,7 @@ DEFAULTS = {
     "dictation_style": "polish",  # "polish": the language model tidies it up (and translates); "exact": as said
     "keep_dictations": True,     # the history: what was said and typed, timings, audio (dictation.py)
     # Language model: translation, polished dictation, notes
-    "llm_provider": "local",     # "local": Gemma on this computer (llm.py); else an API (cloud.PROVIDERS)
+    "llm_provider": "none",      # "local": Gemma on this computer (llm.py); an API (cloud.PROVIDERS); "none" yet
     "llm_models": {},            # provider -> model; none: the provider's default. Keys: cloud.py, never here
     "llm_url": "",               # the "custom" provider's base URL
     # Models
@@ -41,7 +41,13 @@ DEFAULTS = {
     "on_top": False,
     # Claude
     "claude_access": False,      # the MCP server (subtle/mcp.py) answers Claude only when on
+    # Asked once
+    "welcome_done": False,       # the first start's two questions: translation language, language model
+    "consent_reminded": False,   # the first meeting's reminder to tell the others
+    "autostart_offered": False,  # after the first dictation typed: start with Windows?
 }
+# What an install from before the welcome had without choosing it: it keeps them.
+BEFORE_WELCOME = {"target_language": "ru", "llm_provider": "local", "welcome_done": True}
 
 
 class Settings:
@@ -51,9 +57,13 @@ class Settings:
         self.values = dict(DEFAULTS)
         try:
             saved = json.loads(self.file.read_text(encoding="utf-8"))
-            self.values.update({k: v for k, v in saved.items() if k in DEFAULTS})
         except (OSError, ValueError):
-            pass
+            return
+        if not isinstance(saved, dict):
+            return
+        self.values.update({k: v for k, v in saved.items() if k in DEFAULTS})
+        if "welcome_done" not in saved:  # saved before the welcome: once, what it had is written down
+            self.update({k: saved.get(k, v) for k, v in BEFORE_WELCOME.items()})
 
     def __getitem__(self, key):
         with self.lock:
@@ -67,6 +77,7 @@ class Settings:
             self.file.parent.mkdir(parents=True, exist_ok=True)
             part = self.file.with_suffix(".part")  # write then swap: a crash keeps the old file
             chosen = {k: v for k, v in self.values.items() if v != DEFAULTS[k]}  # new defaults reach everyone
+            chosen["welcome_done"] = self.values["welcome_done"]  # always: it tells a file from before the welcome
             part.write_text(json.dumps(chosen, ensure_ascii=False, indent=2), encoding="utf-8")
             part.replace(self.file)
             return changed

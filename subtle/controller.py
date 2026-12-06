@@ -7,11 +7,13 @@ events; everything here is safe to call from any thread.
 from __future__ import annotations
 
 import os
+import platform
 import re
 import shutil
 import sys
 import threading
 import time
+import urllib.parse
 from difflib import SequenceMatcher
 from functools import partial
 from pathlib import Path
@@ -36,6 +38,7 @@ class Controller:
         self.lock = threading.RLock()
         # The speech models, each loaded when first used and freed after `unload_after_min`.
         self.models = asr.Models(self.settings["final_model"], backend, self._models_changed)
+        self.fetching = False              # _fetch runs: the speech models first, then the language model
         self.downloading = None            # "Downloading … 40%" while the speech models download
         self.download_error = None         # why they could not be
         self.switch_pending = False        # a final model picked while the models were busy
@@ -64,7 +67,7 @@ class Controller:
         self.notes_job: threading.Thread | None = None
         self.closing = False               # quitting: no new notes, the language model goes
         self.unload_timer: threading.Timer | None = None
-        llm.use(self._chosen_llm())        # the local model, or an API the user holds a key for
+        self._use_llm()                    # the local model, an API the user holds a key for, or none yet
 
     # ---- plumbing ----------------------------------------------------------
 
@@ -110,9 +113,12 @@ class Controller:
     # ---- models --------------------------------------------------------------
 
     def _fetch(self) -> None:
-        """Download what is missing (the first run, a new final model), with progress.
+        """Download what is missing (the first run, a new final model), with progress:
+        the final model first, which is all a dictation needs, then the meeting's.
         Nothing is loaded: each model loads when first used. Then the language model's
-        files, again without starting it."""
+        files, if it is the local one, again without starting it."""
+        with self.lock:
+            self.fetching = True
         fetched = set()
 
         def progress(spec, done, total):
@@ -126,21 +132,34 @@ class Controller:
 
         error = None
         try:
-            for model_id in (catalog.LIVE, self.settings["final_model"], catalog.VAD, catalog.DIAR):
+            for model_id in (self.settings["final_model"], catalog.VAD, catalog.LIVE, catalog.DIAR):
                 spec = catalog.BY_ID[model_id]
                 catalog.ensure(spec, lambda done, total, spec=spec: progress(spec, done, total))
         except Exception as e:
             error = str(e)
         with self.lock:
-            self.downloading, self.download_error = None, error
+            self.downloading, self.download_error, self.fetching = None, error, False
             for model_id in fetched:  # other downloads (Models page, translator) go on
                 self.downloads.pop(model_id, None)
         for model_id in fetched:
             self.emit("download", id=model_id, progress=None)
         self.emit("models", models=self.model_list())
         self.emit("status", **self.status())
-        if llm.remote() is None and not llm.downloaded():  # an API needs none of it
+        if llm.local() and not llm.downloaded():  # an API needs none of it, and none chosen nothing
             self._fetch_llm()
+
+    def speech_wait(self) -> str | None:
+        """Why a dictation cannot start yet: its speech model is still downloading
+        (how far), or could not be. None once it is here."""
+        spec = catalog.BY_ID[self.models.final_id]
+        if catalog.downloaded(spec):
+            return None
+        with self.lock:
+            share, error = self.downloads.get(spec.id), self.download_error
+        if share is None and error:
+            return f"{spec.name} is not downloaded: {error}"
+        far = f" {int(share * 100)}%" if share is not None else ""
+        return f"Downloading {spec.name}…{far}: dictation works once it is here"
 
     def _fetch_llm(self) -> None:
         """The language model's files; its state stays as it is (a start may come meanwhile)."""
@@ -246,16 +265,19 @@ class Controller:
         if fetched:
             self.emit("models", models=self.model_list())
         self.emit("status", **self.status())
-        if state == "ready" and (why := llm.on_cpu()):
+        if state == "ready" and (why := llm.on_cpu()) and why != llm.INTEGRATED:
             self.emit("error", message=f"The translator runs on the CPU, slower: the GPU could not load it ({why})")
 
     def status(self) -> dict:
         translator = self.translator
         api = llm.remote()
-        if api is not None:  # nothing to load: it answers, or says why not
+        if not llm.chosen():
+            translator = "none"
+        elif api is not None:  # nothing to load: it answers, or says why not
             translator = api.problem() or llm.failure() or "ready"
         elif translator == "ready" and not llm.running():  # the server died under us
             translator = "error: the language model stopped, press Retry"
+        cpu = llm.on_cpu()
         with self.lock:
             loading = self.models.loading()
             if self.downloading or loading:
@@ -269,7 +291,8 @@ class Controller:
                 "backend": self.models.backend,
                 "loading": self.downloading or (f"Loading {', '.join(loading)}…" if loading else None),
                 "translator": translator,
-                "translator_cpu": llm.on_cpu() is not None,  # running, but on the CPU: slower
+                # running, but on the CPU, and why: slower
+                "translator_cpu": cpu if cpu in (None, llm.INTEGRATED) else "the GPU could not load it",
                 "llm": llm.name(),
                 "llm_api": api.name if api else None,  # the provider, when an API answers
                 "recording": self.session is not None or self.stopping,
@@ -329,7 +352,7 @@ class Controller:
         must be downloaded first (that goes on in the background) or its last start
         failed: Retry in Settings tries again, not every dictation."""
         with self.lock:
-            if self.translator not in ("idle", "loading", "ready"):
+            if self.translator not in ("idle", "loading", "ready") or not llm.chosen():
                 return
         if llm.downloaded():
             self._prepare_translator()
@@ -375,6 +398,7 @@ class Controller:
         models = self.models_for_use()  # loaded by the session's threads: its audio waits for them
         self.refresh_devices()
         s = self.settings.snapshot()
+        s["target_language"] = self._target(s["target_language"], "This meeting")
         speakers = self._resolve(s["meeting_device"], self.default_speakers, "Meeting audio")
         if speakers is None:
             raise RuntimeError("No meeting audio device")
@@ -514,6 +538,10 @@ class Controller:
             "update": self.update,
             "platform": sys.platform,
             "claude": mcp.setup(),  # Settings › Claude
+            # The welcome: what to suggest translating into, and whether Gemma would have a GPU.
+            "suggested_target": languages.suggest_target(system.preferred_languages()),
+            "gpu": dict(zip(("name", "memory"), system.gpu() or ())) or None,
+            "legal": legal_dir() is not None,  # Settings › About can open the licences
         }
 
     def public_settings(self) -> dict:
@@ -537,30 +565,43 @@ class Controller:
 
     # ---- the language model: on this computer, or an API --------------------------
 
-    def _chosen_llm(self) -> cloud.Provider | None:
+    def _use_llm(self) -> cloud.Provider | None:
+        """Tell llm what the settings choose: an API, the local model, or none ("none")."""
         s = self.settings.snapshot()
-        return cloud.provider(s["llm_provider"], s["llm_models"], s["llm_url"])
+        chosen = cloud.provider(s["llm_provider"], s["llm_models"], s["llm_url"])
+        llm.use(chosen, local=s["llm_provider"] == "local")
+        return chosen
 
     def _switch_llm(self) -> None:
-        """Use what the settings choose now. Back on the local model, it is fetched
-        (if missing) and started for a meeting that translates; until it runs, that
-        meeting's lines say why they are not translated."""
-        was = llm.remote()
-        chosen = self._chosen_llm()
-        llm.use(chosen)
+        """Use what the settings choose now. On the local model again (or at last), it
+        is fetched (if missing; after the speech models if they are still coming) and
+        started for a meeting that translates; until it runs, that meeting's lines say
+        why they are not translated."""
+        was_local = llm.local()
+        chosen = self._use_llm()
         if chosen is not None:
             with self.lock:  # a meeting whose translation the local model dropped is translated again
                 if self.session is not None and self.session.translate():
                     self.translating = True
-        elif was is not None:
+        elif llm.local() and not was_local:
             with self.lock:
                 self.translator = "idle"
-                translating = self.translating
+                translating, fetching = self.translating, self.fetching
             if translating:
                 threading.Thread(target=self._prepare_translator, daemon=True).start()
-            elif not llm.downloaded():
+            elif not llm.downloaded() and not fetching:  # else _fetch gets it once the speech models are here
                 threading.Thread(target=self._fetch_llm, daemon=True).start()
+        elif not llm.chosen():
+            with self.lock:
+                self.translator = "idle"
         self.emit("status", **self.status())
+
+    def _target(self, target: str | None, what: str) -> str | None:
+        """The language a meeting or file is translated into: none without a language model, saying so."""
+        if target and not llm.chosen():
+            self.emit("error", message=f"{what} is not translated: {llm.NOT_CHOSEN}")
+            return None
+        return target
 
     def api_llm_key(self, provider: str, key: str | None) -> dict:
         """Keep (or, empty, forget) the API key for `provider`. It is never sent back."""
@@ -784,6 +825,8 @@ class Controller:
             raise RuntimeError("Notes come when the recording ends")
         if s["notes"] and not regenerate:
             return s["notes"]
+        if not llm.chosen():
+            raise RuntimeError(llm.NOT_CHOSEN)
         if not notes.enough(s["sentences"]):
             raise RuntimeError("Too little was said for notes")
         self._write_notes(session)
@@ -792,7 +835,7 @@ class Controller:
     def _auto_notes(self, session: str) -> None:
         """Notes on a meeting or file that just ended, unless next to nothing was said."""
         s = store.get_session(session)
-        if not self.closing and s is not None and notes.enough(s["sentences"]):
+        if not self.closing and llm.chosen() and s is not None and notes.enough(s["sentences"]):
             self._write_notes(session)
 
     def _write_notes(self, session: str) -> None:
@@ -929,6 +972,7 @@ class Controller:
             if self.file_job and self.file_job.is_alive():
                 raise RuntimeError("A file is already being transcribed")
             s = self.settings.snapshot()
+            s["target_language"] = self._target(s["target_language"], "This file")
             folder = self._new_folder("_file")
 
             def run():
@@ -947,6 +991,28 @@ class Controller:
 
             self.file_job = threading.Thread(target=run, name="file", daemon=True)
             self.file_job.start()
+        return {}
+
+    # ---- Settings › About --------------------------------------------------------
+
+    def api_feedback(self) -> dict:
+        """A new email to the developer in the user's mail app, with what helps answer it."""
+        url = feedback_url(self.update["current"] if self.update else None, [
+            f"Windows: {platform.platform()}" if sys.platform == "win32" else f"System: {platform.platform()}",
+            f"Graphics: {gpu[0]}" if (gpu := system.gpu()) else "Graphics: integrated or none",
+            f"Speech: {catalog.BY_ID[self.settings['final_model']].name} on {self.models.backend or 'not loaded yet'}",
+            f"Language model: {llm.name()}"])
+        if sys.platform == "win32":
+            os.startfile(url)
+        return {"url": url}
+
+    def api_open_legal(self, name: str) -> dict:
+        """Subtle's licence or the third-party notices, from the installed app's legal folder."""
+        folder = legal_dir()
+        if folder is None or name not in ("LICENSE.txt", "THIRD-PARTY-NOTICES.txt"):
+            raise FileNotFoundError("The licences come with the installed app")
+        if sys.platform == "win32":
+            os.startfile(folder / name)
         return {}
 
     def shutdown(self) -> None:
@@ -969,3 +1035,22 @@ def _translated_to(about: str) -> str | None:
     found = re.search(r"Translate to: ([^·\n]+)", about)
     named = found[1].strip() if found else None
     return next((code for code, name in languages.TARGET.items() if named in (code, name)), None)
+
+
+FEEDBACK = "hello@appkin.dev"
+
+
+def feedback_url(version: str | None, details: list[str]) -> str:
+    """mailto: the developer, the subject naming the version, the body ready for the user's words."""
+    subject = f"Subtle {version}" if version else "Subtle (run.cmd)"
+    body = "\n".join(["", "", "---", "Sent from Subtle. What helps to answer:", *details])
+    return f"mailto:{FEEDBACK}?" + urllib.parse.urlencode({"subject": subject, "body": body},
+                                                         quote_via=urllib.parse.quote)
+
+
+def legal_dir() -> Path | None:
+    """The installed app's legal folder (LICENSE.txt, THIRD-PARTY-NOTICES.txt), beside its core."""
+    if not getattr(sys, "frozen", False):
+        return None
+    folder = Path(sys.executable).resolve().parent.parent / "legal"
+    return folder if folder.is_dir() else None

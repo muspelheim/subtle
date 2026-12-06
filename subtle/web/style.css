@@ -314,6 +314,35 @@ mark { background: var(--accent-soft); color: var(--text); border-radius: 3px; p
   .row:has(.cmd) .what { flex-basis: 100%; }
 }
 
+/* The welcome: the first start's two questions */
+.welcome { max-width: 640px; }
+.welcome h2 { margin-top: 26px; }
+.choices { display: flex; flex-direction: column; gap: 8px; }
+.choice { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); cursor: pointer; transition: border-color .15s, background .15s; }
+.choice:hover { border-color: var(--line-2); }
+.choice.selected { border-color: var(--accent); background: var(--panel-2); }
+.choice input { margin: 3px 0 0; accent-color: var(--accent); }
+.choice b { font-weight: 600; }
+.choice .about { color: var(--dim); font-size: 12.5px; margin-top: 2px; }
+.choice select { margin-top: 8px; width: 220px; }
+.welcome .field select { width: 260px; }
+.welcome-foot { display: flex; align-items: center; gap: 16px; margin-top: 26px; }
+.welcome-foot .dim { font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.tag.good { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+
+/* The empty meeting: what to try */
+.empty-state .try { margin-top: 10px; font-size: 13px; }
+.empty-state .kbd { font-size: 12px; padding: 2px 7px; }
+.try-box { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; }
+.try-box span { font-size: 12.5px; color: var(--dim); }
+.try-box textarea { width: 100%; resize: vertical; min-height: 64px; }
+.untyped { color: var(--warn); }
+
+/* Asked once, floating above the page: tell the others; start with Windows */
+.notice { position: fixed; right: 22px; bottom: 22px; max-width: 420px; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: var(--radius); background: var(--panel-2); border: 1px solid var(--line-2); box-shadow: 0 10px 30px rgba(0,0,0,.4); z-index: 4; animation: in .2s ease-out; font-size: 13px; color: var(--dim); }
+.notice b { color: var(--text); font-weight: 600; }
+.notice .acts { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+
 .toast { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); max-width: 70%; padding: 10px 16px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line-2); box-shadow: 0 10px 30px rgba(0,0,0,.4); z-index: 5; animation: in .2s ease-out; }
 .toast.bad { border-color: var(--warn); }
 

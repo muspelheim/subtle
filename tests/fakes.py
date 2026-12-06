@@ -17,3 +17,12 @@ class FakeModels:
 
     def loaded(self, role=None):
         return self.is_loaded
+
+
+def choose(data_dir, **settings):
+    """The settings a Controller made next will read: the welcome answered, Gemma on
+    this computer (the defaults choose no language model until then), and `settings`."""
+    import json
+
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / "settings.json").write_text(json.dumps({"welcome_done": True, "llm_provider": "local", **settings}))
