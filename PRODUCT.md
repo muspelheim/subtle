@@ -114,7 +114,7 @@ Gemma 4 E4B in llama.cpp does translation, polishing and notes.
 
 **Hard constraints:**
 - no cloud speech API, ever;
-- no cloud LLM except the user's own API key (BYOK), opt-in, with the local model the default;
+- no cloud LLM except the user's own API key (BYOK), opt-in: the first start's welcome asks, with the local model (Gemma) preselected, and nothing big downloads before it is answered ("Later" chooses none);
 - every licence must allow commercial distribution;
 - the LGPL parts (FFmpeg's ffmpeg.exe, built audio-only without GPL parts by `packaging/ffmpeg.sh`; python-soxr with libsoxr; pynput, shipped as its .py files) stay replaceable, and the installer carries their source and every notice in `legal\` (`packaging/build-windows.sh`). The site's licences page waits in `docs/site-licenses/` until the owner publishes it.
 

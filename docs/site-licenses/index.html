@@ -47,7 +47,7 @@
       <p class="lead">Subtle is built on open-source software and openly licensed models. Here are the main parts it ships or downloads, who made them, and the licences they come under. Each name links to the project, where the full licence text is.</p>
 
       <h2 id="models">Models</h2>
-      <p>Subtle downloads these from Hugging Face on the first start; the optional final models download from its Models page when you ask for them. The speech models are GGUF builds for transcribe.cpp by <a href="https://huggingface.co/handy-computer">handy-computer</a>, quantized to 8 bits (Q8_0) from the originals named here. Gemma 4 E4B is Google's own 4-bit build.</p>
+      <p>Subtle downloads these from Hugging Face: the speech models on the first start, Gemma 4 E4B only if you choose to run the language model on your PC, and the optional final models from its Models page when you ask for them. The speech models are GGUF builds for transcribe.cpp by <a href="https://huggingface.co/handy-computer">handy-computer</a>, quantized to 8 bits (Q8_0) from the originals named here. Gemma 4 E4B is Google's own 4-bit build.</p>
       <div class="table-wrap cards">
         <table>
           <thead><tr><th scope="col">Model</th><th scope="col">In Subtle</th><th scope="col">Made by</th><th scope="col">Licence</th></tr></thead>
@@ -72,7 +72,7 @@
           <thead><tr><th scope="col">Software</th><th scope="col">In Subtle</th><th scope="col">Licence</th></tr></thead>
           <tbody>
             <tr><th scope="row"><a href="https://github.com/handy-computer/transcribe.cpp">transcribe.cpp</a> 0.5.2</th><td data-label="In Subtle">Runs the speech models. It includes <a href="https://github.com/ggml-org/ggml">ggml</a>, Silero VAD's code and miniz, all MIT.</td><td data-label="Licence">MIT</td></tr>
-            <tr><th scope="row"><a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> b12774</th><td data-label="In Subtle">Runs the language model. Downloaded on the first start.</td><td data-label="Licence">MIT</td></tr>
+            <tr><th scope="row"><a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> b12774</th><td data-label="In Subtle">Runs the language model. Downloaded with Gemma 4 E4B, if you choose it.</td><td data-label="Licence">MIT</td></tr>
           </tbody>
         </table>
       </div>
