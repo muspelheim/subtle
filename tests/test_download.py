@@ -82,16 +82,26 @@ def test_a_server_ignoring_range_starts_over(serve):
 
 def test_a_part_left_by_an_earlier_run_is_continued(serve, tmp_path):
     srv, spec = serve()
-    part = tmp_path / "models" / "blob.part"
+    part = models.part(spec)
     part.parent.mkdir(parents=True)
     part.write_bytes(BLOB[:123_456])
     assert models.ensure(spec).read_bytes() == BLOB
     assert srv.requests == ["bytes=123456-"]
 
 
+def test_a_piece_of_another_version_is_not_continued(serve, tmp_path):
+    srv, spec = serve()
+    folder = tmp_path / "models"
+    folder.mkdir(parents=True)
+    (folder / "blob.part").write_bytes(BLOB[:5000])  # as earlier Subtles named it
+    (folder / "blob.0123456789abcdef.part").write_bytes(BLOB[:7000])  # another revision's
+    assert models.ensure(spec).read_bytes() == BLOB and srv.requests == [None]
+    assert sorted(f.name for f in folder.iterdir()) == ["blob.gguf"]
+
+
 def test_a_whole_part_is_checked_without_asking_again(serve, tmp_path):
     srv, spec = serve()
-    part = tmp_path / "models" / "blob.part"
+    part = models.part(spec)
     part.parent.mkdir(parents=True)
     part.write_bytes(BLOB)
     assert models.ensure(spec).read_bytes() == BLOB and srv.requests == []
@@ -99,7 +109,7 @@ def test_a_whole_part_is_checked_without_asking_again(serve, tmp_path):
 
 def test_a_corrupt_download_is_thrown_away(serve, tmp_path):
     srv, spec = serve()
-    part = tmp_path / "models" / "blob.part"
+    part = models.part(spec)
     part.parent.mkdir(parents=True)
     part.write_bytes(b"x" * 1000)  # not the start of this file: the checksum fails at the end
     with pytest.raises(RuntimeError, match="SHA-256"):
@@ -112,7 +122,7 @@ def test_giving_up_keeps_the_part_for_next_time(serve, monkeypatch, tmp_path):
     monkeypatch.setattr(models, "ATTEMPTS", 2)
     with pytest.raises(RuntimeError, match="keeps failing"):
         models.ensure(spec)
-    assert (tmp_path / "models" / "blob.part").stat().st_size == 200_000
+    assert models.part(spec).stat().st_size == 200_000
 
 
 def test_a_missing_file_is_not_asked_for_again(serve, monkeypatch):

@@ -51,7 +51,7 @@ def ffmpeg() -> str:
 def decode(path: str, progress=lambda share: None) -> np.ndarray:
     """Any audio or video file -> 16 kHz mono float32: its first audio stream, decoded
     and resampled by ffmpeg in a process of its own."""
-    args = [ffmpeg(), "-nostdin", "-hide_banner", "-loglevel", "info", "-i", path, "-map", "0:a:0",
+    args = [ffmpeg(), "-nostdin", "-hide_banner", "-nostats", "-loglevel", "info", "-i", path, "-map", "0:a:0",
             "-ac", "1", "-ar", str(SAMPLE_RATE), "-f", "f32le", "-"]
     proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

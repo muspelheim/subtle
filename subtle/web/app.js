@@ -483,7 +483,7 @@ function recordHotkey(button) {
 
 const ON = {
   status(e) {
-    S.status = { ...e }; delete S.status.type; mark("status", "feed", "notice", "welcome");
+    S.status = { ...e }; delete S.status.type; mark("status", "feed", "notice", "welcomeProgress");
     // The page shows the language model's state too: redrawn unless a field on it is in use.
     if (S.view === "settings" && !capturing && !document.activeElement?.matches("#settings-page input, #settings-page select")) mark("settings");
   },
@@ -663,7 +663,10 @@ $("#settings-page").addEventListener("click", attempt(async (e) => {
     mark("settings");
   }
   if (act?.dataset.action === "check-updates") await api("check_updates");
-  if (act?.dataset.action === "feedback") await api("feedback");
+  if (act?.dataset.action === "feedback") {
+    const { url } = await api("feedback");
+    if (S.platform !== "win32") location.href = url;  // on Windows the core opened the mail app
+  }
   const legal = e.target.closest("[data-legal]");
   if (legal) await api("open_legal", { name: legal.dataset.legal });
 }));
@@ -918,21 +921,22 @@ $("#settings-page").addEventListener("click", attempt(async (e) => {
 const GB = 2 ** 30;
 const GEMMA_SIZE = "5.2 GB";
 const STRONG_GPU = 6 * GB;  // Gemma (about 5 GB) and the speech models fit: it runs on the graphics card
+const DISCRETE_GPU = 2 * GB;  // below it, integrated graphics: Gemma runs on the processor (system.DISCRETE)
 
 /* The first start asks two things before anything big is downloaded: the language meetings
    are translated into (from Windows' languages), and where the language model runs. */
 RENDER.welcome = () => {
   if (S.settings.welcome_done !== false) return;
-  const w = S.welcome, gpu = S.gpu, st = S.status;
+  const w = S.welcome, gpu = S.gpu;
   if (w.target === undefined) w.target = S.suggestedTarget ?? "";
   const strong = gpu && gpu.memory >= STRONG_GPU;
   const gemmaNote = strong ? `<span class="tag good">Recommended: ${esc(gpu.name)}, ${Math.round(gpu.memory / GB)} GB</span>`
-    : `<div class="about">No graphics card with 6 GB here${gpu ? ` (${esc(gpu.name)})` : ""}: it runs on the processor, a few seconds a sentence.</div>`;
+    : gpu && gpu.memory >= DISCRETE_GPU ? `<div class="about">${esc(gpu.name)} has ${Math.round(gpu.memory / GB)} GB: if Gemma does not fit there, it runs on the processor, a few seconds a sentence.</div>`
+    : `<div class="about">No graphics card of its own here: it runs on the processor, a few seconds a sentence.</div>`;
   const choice = (id, title, about, extra = "") => `<label class="choice ${w.llm === id ? "selected" : ""}">
       <input type="radio" name="welcome-llm" value="${id}" ${w.llm === id ? "checked" : ""}>
       <div><b>${title}</b>${about}${w.llm === id ? extra : ""}</div></label>`;
   const providers = `<select id="welcome-provider">${S.providers.map((p) => `<option value="${esc(p.id)}" ${p.id === w.provider ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select>`;
-  const downloading = st.models === "loading" && st.loading;
   $("#welcome-page").innerHTML = `<div class="welcome">
     <h1>Welcome to Subtle</h1>
     <p class="lead">Two questions, then it is ready. You can change both in Settings.</p>
@@ -949,8 +953,14 @@ RENDER.welcome = () => {
       ${choice("none", "Later", `<div class="about">Speech is transcribed; translation, polished dictation and notes wait until you choose in Settings.</div>`)}
     </div>
     <div class="welcome-foot"><button class="btn primary" id="welcome-start">${w.llm === "api" ? "Continue to the key" : "Start"}</button>
-      ${downloading ? `<span class="dim">Meanwhile: ${esc(downloading)}</span>` : ""}</div>
+      <span class="dim" id="welcome-progress"></span></div>
   </div>`;
+  RENDER.welcomeProgress();
+};
+// Status events come with every downloaded MiB: they redraw this line only, not the page (an open list would close).
+RENDER.welcomeProgress = () => {
+  const el = $("#welcome-progress"), st = S.status;
+  if (el) el.textContent = st.models === "loading" && st.loading ? `Meanwhile: ${st.loading}` : "";
 };
 $("#welcome-page").addEventListener("change", (e) => {
   const w = S.welcome;
@@ -975,6 +985,7 @@ $("#welcome-page").addEventListener("click", attempt(async (e) => {
 /* Asked once each, floating above the page: at the first meeting, to tell the others;
    after the first dictation typed, to start with Windows (the hotkey works only while Subtle runs). */
 const CONSENT_LINE = "I’m transcribing this call for my notes. Is that OK with everyone?";
+let noticeDrawn = "";
 RENDER.notice = () => {
   const s = S.settings, el = $("#notice");
   let html = "";
@@ -988,7 +999,7 @@ RENDER.notice = () => {
       <button class="btn small primary" data-notice="autostart-yes">Start with Windows</button></div>`;
   }
   el.hidden = !html;
-  if (el.innerHTML !== html) el.innerHTML = html;
+  if (html !== noticeDrawn) el.innerHTML = noticeDrawn = html;  // redrawn buttons would lose a click
 };
 $("#notice").addEventListener("click", attempt(async (e) => {
   const b = e.target.closest("[data-notice]");

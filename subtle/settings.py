@@ -63,7 +63,10 @@ class Settings:
             return
         self.values.update({k: v for k, v in saved.items() if k in DEFAULTS})
         if "welcome_done" not in saved:  # saved before the welcome: once, what it had is written down
-            self.update({k: saved.get(k, v) for k, v in BEFORE_WELCOME.items()})
+            try:
+                self.update({k: saved.get(k, v) for k, v in BEFORE_WELCOME.items()})
+            except OSError:  # held by another program: kept in memory, written with the next change
+                pass
 
     def __getitem__(self, key):
         with self.lock:

@@ -326,6 +326,17 @@ def test_without_the_language_model_what_needs_translating_is_not_typed(monkeypa
         Dictation(FakeController(dictation_style="exact"), None).typed("запусти сервер", "ru-RU", {})
 
 
+def test_later_types_what_needs_no_translating_as_said_without_asking_for_a_model(monkeypatch):
+    llm.use(None, local=False)
+    monkeypatch.setattr(llm, "complete", lambda *a, **k: pytest.fail("the language model was asked"))
+    c = FakeController()
+    c.prepare_llm = lambda: pytest.fail("the language model was started")
+    assert Dictation(c, None).typed("start the server", "en-US", {}) == ("start the server", None)
+    assert c.events == []  # nothing to warn about: there is no model by choice
+    with pytest.raises(dictation.Untyped, match="Settings › Language model"):
+        Dictation(c, None).typed("запусти сервер", "ru-RU", {})
+
+
 def test_a_translation_that_fails_is_not_typed(monkeypatch):
     def broken(*a, **k):
         raise RuntimeError("Language model: HTTP 500")

@@ -38,7 +38,8 @@ class Controller:
         self.lock = threading.RLock()
         # The speech models, each loaded when first used and freed after `unload_after_min`.
         self.models = asr.Models(self.settings["final_model"], backend, self._models_changed)
-        self.fetching = False              # _fetch runs: the speech models first, then the language model
+        self.fetching = 0                  # _fetch runs, waiting or downloading: the speech models come first
+        self.fetch_lock = threading.Lock()  # one _fetch downloads at a time
         self.downloading = None            # "Downloading … 40%" while the speech models download
         self.download_error = None         # why they could not be
         self.switch_pending = False        # a final model picked while the models were busy
@@ -115,10 +116,22 @@ class Controller:
     def _fetch(self) -> None:
         """Download what is missing (the first run, a new final model), with progress:
         the final model first, which is all a dictation needs, then the meeting's.
-        Nothing is loaded: each model loads when first used. Then the language model's
+        Nothing is loaded: each model loads when first used. One run at a time (a new
+        final model waits for the first run); after the last, the language model's
         files, if it is the local one, again without starting it."""
         with self.lock:
-            self.fetching = True
+            self.fetching += 1
+        try:
+            with self.fetch_lock:
+                self._fetch_speech()
+        finally:
+            with self.lock:
+                self.fetching -= 1
+                last = not self.fetching
+        if last and llm.local() and not llm.downloaded():  # an API needs none of it, and none chosen nothing
+            self._fetch_llm()
+
+    def _fetch_speech(self) -> None:
         fetched = set()
 
         def progress(spec, done, total):
@@ -138,26 +151,26 @@ class Controller:
         except Exception as e:
             error = str(e)
         with self.lock:
-            self.downloading, self.download_error, self.fetching = None, error, False
+            self.downloading, self.download_error = None, error
             for model_id in fetched:  # other downloads (Models page, translator) go on
                 self.downloads.pop(model_id, None)
         for model_id in fetched:
             self.emit("download", id=model_id, progress=None)
         self.emit("models", models=self.model_list())
         self.emit("status", **self.status())
-        if llm.local() and not llm.downloaded():  # an API needs none of it, and none chosen nothing
-            self._fetch_llm()
 
     def speech_wait(self) -> str | None:
-        """Why a dictation cannot start yet: its speech model is still downloading
-        (how far), or could not be. None once it is here."""
+        """Why a dictation cannot start yet: its speech model is still downloading (how
+        far). A download that failed is tried again now. None once the model is here."""
         spec = catalog.BY_ID[self.models.final_id]
         if catalog.downloaded(spec):
             return None
         with self.lock:
-            share, error = self.downloads.get(spec.id), self.download_error
-        if share is None and error:
-            return f"{spec.name} is not downloaded: {error}"
+            share, error, retry = self.downloads.get(spec.id), self.download_error, not self.fetching
+        if retry:  # the first start's download failed (offline): the press tries again
+            threading.Thread(target=self._fetch, daemon=True).start()
+            return f"{spec.name} could not be downloaded ({error}): trying again" if error else \
+                f"Downloading {spec.name}…: dictation works once it is here"
         far = f" {int(share * 100)}%" if share is not None else ""
         return f"Downloading {spec.name}…{far}: dictation works once it is here"
 
@@ -997,14 +1010,15 @@ class Controller:
 
     def api_feedback(self) -> dict:
         """A new email to the developer in the user's mail app, with what helps answer it."""
-        url = feedback_url(self.update["current"] if self.update else None, [
+        url = feedback_url(self.update.get("current") if self.update else None, [
+            "Started from: " + ("the installed app" if getattr(sys, "frozen", False) else "run.cmd"),
             f"Windows: {platform.platform()}" if sys.platform == "win32" else f"System: {platform.platform()}",
             f"Graphics: {gpu[0]}" if (gpu := system.gpu()) else "Graphics: integrated or none",
             f"Speech: {catalog.BY_ID[self.settings['final_model']].name} on {self.models.backend or 'not loaded yet'}",
             f"Language model: {llm.name()}"])
         if sys.platform == "win32":
             os.startfile(url)
-        return {"url": url}
+        return {"url": url}  # elsewhere the window opens it
 
     def api_open_legal(self, name: str) -> dict:
         """Subtle's licence or the third-party notices, from the installed app's legal folder."""
@@ -1042,15 +1056,15 @@ FEEDBACK = "hello@appkin.dev"
 
 def feedback_url(version: str | None, details: list[str]) -> str:
     """mailto: the developer, the subject naming the version, the body ready for the user's words."""
-    subject = f"Subtle {version}" if version else "Subtle (run.cmd)"
+    subject = f"Subtle {version}" if version else "Subtle"
     body = "\n".join(["", "", "---", "Sent from Subtle. What helps to answer:", *details])
     return f"mailto:{FEEDBACK}?" + urllib.parse.urlencode({"subject": subject, "body": body},
                                                          quote_via=urllib.parse.quote)
 
 
 def legal_dir() -> Path | None:
-    """The installed app's legal folder (LICENSE.txt, THIRD-PARTY-NOTICES.txt), beside its core."""
-    if not getattr(sys, "frozen", False):
+    """The installed Windows app's legal folder (LICENSE.txt, THIRD-PARTY-NOTICES.txt), beside its core."""
+    if not getattr(sys, "frozen", False) or sys.platform != "win32":
         return None
     folder = Path(sys.executable).resolve().parent.parent / "legal"
     return folder if folder.is_dir() else None

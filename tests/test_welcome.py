@@ -40,6 +40,17 @@ def test_an_install_from_before_the_welcome_keeps_what_it_had(data):
     assert saved == {"dictation_style": "exact", "target_language": "ru", "llm_provider": "local", "welcome_done": True}
 
 
+def test_a_locked_settings_file_does_not_stop_the_start(data, monkeypatch):
+    (data / "settings.json").write_text(json.dumps({"dictation_style": "exact"}))
+
+    def locked(self, target):
+        raise PermissionError("in use by another process")
+
+    monkeypatch.setattr(type(data), "replace", locked)
+    s = settings.Settings()
+    assert s["welcome_done"] and s["target_language"] == "ru"  # in memory, written with the next change
+
+
 def test_one_that_had_chosen_keeps_its_choice(data):
     (data / "settings.json").write_text(json.dumps({"target_language": None, "llm_provider": "openai"}))
     s = Controller().settings.snapshot()
@@ -51,10 +62,10 @@ def test_answering_gemma_fetches_it_after_the_speech_models(data, monkeypatch):
     fetched = threading.Event()
     monkeypatch.setattr(llm, "downloaded", lambda: False)
     monkeypatch.setattr(c, "_fetch_llm", fetched.set)
-    c.fetching = True  # the speech models are still coming: _fetch gets Gemma once they are here
+    c.fetching = 1  # the speech models are still coming: _fetch gets Gemma once they are here
     c.api_settings({"target_language": "pl", "llm_provider": "local", "welcome_done": True})
     assert llm.local() and not fetched.wait(0.2)
-    c.fetching = False
+    c.fetching = 0
     c.api_settings({"llm_provider": "none"})
     c.api_settings({"llm_provider": "local"})
     assert fetched.wait(5) and c.translator == "idle"
@@ -93,15 +104,51 @@ def test_dictation_waits_for_its_speech_model_and_says_how_far(data):
     choose(data)
     c = Controller()
     final = models.BY_ID[models.DEFAULT_FINAL]
+    c.fetching = 1  # the first start's download
     assert c.speech_wait() == f"Downloading {final.name}…: dictation works once it is here"
     c.downloads[final.id] = 0.42
     assert c.speech_wait() == f"Downloading {final.name}… 42%: dictation works once it is here"
-    c.downloads.clear()
-    c.download_error = "no connection"
-    assert c.speech_wait() == f"{final.name} is not downloaded: no connection"
     models.path(final).parent.mkdir(parents=True)
     models.path(final).write_bytes(b"gguf")
     assert c.speech_wait() is None
+
+
+def test_a_failed_download_is_tried_again_when_dictation_is_pressed(data, monkeypatch):
+    choose(data)
+    c = Controller()
+    final = models.BY_ID[models.DEFAULT_FINAL]
+    again = threading.Event()
+    monkeypatch.setattr(c, "_fetch", again.set)
+    c.download_error = "no connection"
+    assert c.speech_wait() == f"{final.name} could not be downloaded (no connection): trying again"
+    assert again.wait(5)
+
+
+def test_fetches_run_one_at_a_time_and_gemma_waits_for_the_last(data, monkeypatch):
+    choose(data)
+    c = Controller()
+    inside, release, order = threading.Event(), threading.Event(), []
+
+    def ensure(spec, progress):
+        order.append(spec.id)
+        if len(order) == 1:
+            inside.set()
+            release.wait(5)
+
+    monkeypatch.setattr(models, "ensure", ensure)
+    monkeypatch.setattr(llm, "downloaded", lambda: False)
+    monkeypatch.setattr(c, "_fetch_llm", lambda: order.append("gemma"))
+    first = threading.Thread(target=c._fetch)
+    first.start()
+    assert inside.wait(5)
+    second = threading.Thread(target=c._fetch)  # a new final model, chosen meanwhile
+    second.start()
+    second.join(0.2)
+    assert c.fetching == 2 and order == [models.DEFAULT_FINAL]  # waits for the first
+    release.set()
+    first.join(5)
+    second.join(5)
+    assert order.count("gemma") == 1 and order[-1] == "gemma" and c.fetching == 0
 
 
 def test_the_welcome_suggests_a_language_from_windows():
@@ -129,7 +176,14 @@ def test_feedback_is_an_email_with_the_version_and_what_helps():
     assert query["subject"] == ["Subtle 0.2.0"]
     assert query["body"][0].endswith("Graphics: RTX 4070 Ti\nLanguage model: Gemma 4 E4B")
     assert "+" not in url  # spaces as %20: mail apps read + as a plus
-    assert app.feedback_url(None, []).split("subject=")[1].startswith("Subtle%20%28run.cmd%29")
+    assert app.feedback_url(None, []).split("subject=")[1].startswith("Subtle&")  # no version known yet
+
+
+def test_feedback_says_where_subtle_runs_from(data, monkeypatch):
+    monkeypatch.setattr(app.system, "gpu", lambda: None)
+    body = urllib.parse.parse_qs(Controller().api_feedback()["url"].split("?", 1)[1])["body"][0]
+    assert "Started from: run.cmd" in body and "Graphics: integrated or none" in body
+    assert "Language model: no language model" in body
 
 
 def test_asked_once_flags_are_settings():

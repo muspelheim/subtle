@@ -169,6 +169,13 @@ def downloaded(spec: Spec) -> bool:
     return path(spec).exists()
 
 
+def part(spec: Spec) -> Path:
+    """Where `spec` downloads to, named by its SHA-256: a piece of another version
+    of the same file is never continued."""
+    target = path(spec)
+    return target.with_name(f"{target.stem}.{spec.sha256[:16]}.part")
+
+
 _downloading = defaultdict(threading.Lock)  # one download per model at a time
 
 
@@ -186,13 +193,16 @@ RETRY_S = 2.0     # ...after a pause that doubles each time (2, 4, ... 32 s)
 
 
 def _download(spec: Spec, target: Path, progress) -> None:
-    """Into `target`.part, then checked and renamed. What a dropped connection (or an
-    earlier run) left in the .part is kept: the download goes on from there."""
+    """Into its part(), then checked and renamed. What a dropped connection (or an
+    earlier run) left there is kept: the download goes on from there."""
     target.parent.mkdir(parents=True, exist_ok=True)
-    part = target.with_suffix(".part")
+    partial = part(spec)
+    for other in target.parent.glob(f"{target.stem}.*part"):  # a piece of another version: it never finishes
+        if other != partial:
+            other.unlink(missing_ok=True)
     for attempt in range(ATTEMPTS):
         try:
-            digest = _resume(spec, part, progress)
+            digest = _resume(spec, partial, progress)
             break
         except (OSError, http.client.HTTPException) as e:  # URLError, a timeout, a cut-off read
             if isinstance(e, urllib.error.HTTPError) and 400 <= e.code < 500 and e.code not in (408, 429):
@@ -202,20 +212,20 @@ def _download(spec: Spec, target: Path, progress) -> None:
                                    "it goes on from where it stopped next time") from e
             time.sleep(RETRY_S * 2 ** attempt)
     if digest.hexdigest() != spec.sha256:
-        part.unlink()
+        partial.unlink()
         raise RuntimeError(f"{spec.file}: download is corrupt (SHA-256 mismatch)")
-    part.replace(target)
+    partial.replace(target)
 
 
-def _resume(spec: Spec, part: Path, progress):
-    """Bring `part` to the whole file, asking only for what it lacks; its SHA-256 so far."""
+def _resume(spec: Spec, partial: Path, progress):
+    """Bring `partial` to the whole file, asking only for what it lacks; its SHA-256 so far."""
     digest = hashlib.sha256()
-    have = part.stat().st_size if part.exists() else 0
+    have = partial.stat().st_size if partial.exists() else 0
     if have > spec.size:  # not a piece of this file
-        part.unlink()
+        partial.unlink()
         have = 0
     if have:
-        with open(part, "rb") as f:
+        with open(partial, "rb") as f:
             while chunk := f.read(1 << 20):
                 digest.update(chunk)
     if have == spec.size:  # whole already: an earlier run stopped before checking it
@@ -228,7 +238,7 @@ def _resume(spec: Spec, part: Path, progress):
         total = have + length if length else spec.size
         done = have
         progress(done, total)
-        with open(part, "ab" if have else "wb") as f:
+        with open(partial, "ab" if have else "wb") as f:
             while chunk := r.read(1 << 20):
                 f.write(chunk)
                 digest.update(chunk)

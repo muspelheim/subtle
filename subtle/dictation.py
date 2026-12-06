@@ -242,6 +242,10 @@ class Dictation:
         settings = self.controller.settings
         target = settings["dictation_target"]
         translating = bool(target) and languages.base(lang) != languages.base(target)
+        if not llm.chosen():  # "Later": as said, unless it is not the language to type in
+            if translating:
+                raise Untyped(llm.NOT_CHOSEN)
+            return text, None
         if settings["dictation_style"] == "polish" or translating:
             self._start_llm(timings)
         problem = None
