@@ -287,6 +287,8 @@ class Controller:
         api = llm.remote()
         if not llm.chosen():
             translator = "none"
+        elif isinstance(api, harness.Harness) and harness.looked() is None and not api.problem():
+            translator = "loading"  # looking for it
         elif api is not None:  # nothing to load: it answers, or says why not
             translator = api.problem() or llm.failure() or "ready"
         elif translator == "ready" and not llm.running():  # the server died under us
@@ -587,6 +589,8 @@ class Controller:
         chosen = (cloud.provider(s["llm_provider"], s["llm_models"], s["llm_url"])
                   or harness.provider(s["llm_provider"], s["llm_models"]))
         llm.use(chosen, local=s["llm_provider"] == "local")
+        if isinstance(chosen, harness.Harness) and harness.looked() is None:  # found before the first request
+            threading.Thread(target=self.api_harnesses, daemon=True).start()
         return chosen
 
     def api_harnesses(self, again: bool = False) -> dict:

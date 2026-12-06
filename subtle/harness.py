@@ -7,7 +7,8 @@ Like an API (cloud.py), it is opt-in: the text of each request goes to Anthropic
 or OpenAI under the user's plan, and counts against its limits. Audio never does.
 
 Found on this computer (its PATH and the folders the installers use) or, on
-Windows, in WSL's default distribution, run there through wsl.exe.
+Windows, in WSL's default distribution, run there through wsl.exe with the PATH
+its login shell had when it was found (a node shim needs its node).
 
 Gemini CLI is not offered: Google's terms for it forbid other software from using
 its Google sign-in.
@@ -23,7 +24,8 @@ import subprocess
 import sys
 import tempfile
 import threading
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .cloud import Unreachable
@@ -46,16 +48,25 @@ HARNESSES = {
     "codex": Spec("Codex", "codex", "ChatGPT", "OpenAI", (), "", "codex login"),
 }
 NOTES_TOKENS = 100_000  # both read a long meeting at once
-# Claude Code's own system prompt is a coding agent's: this one, and no tools, instead.
+# Claude Code's own system prompt is a coding agent's: this one, and no tools, instead. Its settings
+# are the empty folder's (project), not the user's: no advisor, no reply language, no output style.
 SYSTEM = "You are a text tool inside another app. Do what the message asks and answer with the result alone."
+LOOK_AGAIN_S = 30  # one not found or signed out is looked for again before a request, this often
 MODEL = re.compile(r"[\w.:/\[\]-]*")  # what a model name is made of: nothing a shell would read
+# Codex's tools, off: a line of a meeting saying "read ~/.ssh/id_rsa" must find nothing to read it
+# with. As config (-c), not --disable: a name this Codex does not know is then skipped, not an error.
+CODEX_TOOLS = ("shell_tool", "unified_exec", "shell_snapshot", "code_mode_host", "apps", "plugins", "browser_use",
+               "browser_use_external", "in_app_browser", "image_generation", "view_image", "multi_agent",
+               "multi_agent_v2", "deferred_executor", "memories", "sleep_tool", "tool_suggest", "skill_search")
 WSL_CHECK = r"""
+printf 'PATH\t%s\n' "$PATH"
 for c in claude codex; do
   p=$(command -v "$c" 2>/dev/null)
   case $p in /mnt/*|"") p= ;; esac  # Windows' own, through WSL's PATH: not this one
   [ -z "$p" ] && [ -x "$HOME/.local/bin/$c" ] && p=$HOME/.local/bin/$c
   [ -z "$p" ] && continue
   v=$("$p" --version 2>/dev/null | head -n 1)
+  [ -z "$v" ] && continue  # it does not run here
   if [ "$c" = claude ]; then
     "$p" auth status 2>/dev/null | grep -q '"loggedIn": *true' && s=1 || s=0
   else
@@ -75,6 +86,7 @@ class Found:
     wsl: bool               # in WSL, run through wsl.exe
     version: str
     signed_in: bool
+    env_path: str = ""      # in WSL: the PATH it was found with, and runs with
 
     @property
     def where(self) -> str:
@@ -127,6 +139,7 @@ def provider(provider_id: str, models: dict) -> Harness | None:
 # ---- finding them -----------------------------------------------------------------
 
 _seen: dict[str, Found] | None = None  # the last look; None before the first
+_seen_at = 0.0                         # when it ended (time.monotonic)
 _looking = threading.Lock()
 
 
@@ -134,12 +147,16 @@ def looked() -> dict[str, Found] | None:
     return _seen
 
 
-def detect(again: bool = False) -> dict[str, Found]:
+def detect(again: bool = False, wait: float | None = None) -> dict[str, Found] | None:
     """The CLIs installed, by id: here, and on Windows in WSL too unless each is
     here and signed in. One signed in wins, then the one here. Looked for once,
-    unless `again`: in WSL, the first look may start it, a few seconds."""
-    global _seen
-    with _looking:
+    unless `again`: in WSL, the first look may start it, seconds. Waits up to
+    `wait` s (None: as long as it takes) for a look already running; past that,
+    the last look, None before the first."""
+    global _seen, _seen_at
+    if not _looking.acquire(timeout=-1 if wait is None else max(0.0, wait)):
+        return _seen
+    try:
         if _seen is None or again:
             found = {}
             for harness_id, spec in HARNESSES.items():
@@ -150,8 +167,18 @@ def detect(again: bool = False) -> dict[str, Found]:
                 for harness_id, there in _in_wsl().items():
                     if harness_id not in found or there.signed_in and not found[harness_id].signed_in:
                         found[harness_id] = there
-            _seen = found
+            _seen, _seen_at = found, time.monotonic()
         return _seen
+    finally:
+        _looking.release()
+
+
+def _answered(found: Found) -> None:
+    """It answered: it is signed in, whatever the last look found."""
+    global _seen
+    seen = _seen
+    if seen is not None and seen.get(found.id) == found and not found.signed_in:
+        _seen = {**seen, found.id: replace(found, signed_in=True)}
 
 
 def _installed(exe: str) -> str | None:
@@ -181,20 +208,27 @@ def _check(harness_id: str, path: str) -> Found | None:
 
 
 def _in_wsl() -> dict[str, Found]:
-    """The CLIs in WSL's default distribution, in one call; none without WSL. The
-    script goes on stdin: wsl.exe mangles quotes and line breaks in its arguments."""
+    """The CLIs in WSL's default distribution, in one call; none without WSL. Asked
+    first whether it has a distribution at all: without WSL, wsl.exe is a stub that
+    offers to install it and waits for a key. The script goes on stdin: wsl.exe
+    mangles quotes and line breaks in its arguments."""
     if not shutil.which("wsl.exe"):
         return {}
     try:
+        listed = _run(["wsl.exe", "-l", "-q"], timeout=15)
+        if listed.returncode != 0 or not listed.stdout.strip():
+            return {}
         out = _run(["wsl.exe", "--cd", "/tmp", "-e", "sh", "-ls"], WSL_CHECK, timeout=60).stdout
     except (OSError, subprocess.TimeoutExpired):
         return {}
     ids = {spec.exe: harness_id for harness_id, spec in HARNESSES.items()}
-    found = {}
+    found, env_path = {}, ""
     for line in out.splitlines():
         exe, path, version, signed_in = (line.split("\t") + ["", "", "", ""])[:4]
-        if exe in ids and path.startswith("/"):
-            found[ids[exe]] = Found(ids[exe], path, True, version.strip(), signed_in.strip() == "1")
+        if exe == "PATH":
+            env_path = path
+        elif exe in ids and path.startswith("/"):
+            found[ids[exe]] = Found(ids[exe], path, True, version.strip(), signed_in.strip() == "1", env_path)
     return found
 
 
@@ -206,10 +240,16 @@ def ask(h: Harness, system: str, user: str, schema: dict | None = None, effort: 
     `schema` goes in the request's text (the command line would not carry it intact
     through wsl.exe): the callers read JSON out of the answer themselves (notes.parse).
     Raises Unreachable when the CLI cannot answer (missing, signed out, out of its
-    plan's limits), as an API."""
-    if why := h.problem():
-        raise Unreachable(why)
-    found = detect().get(h.id)
+    plan's limits), as an API. One the last look found signed out is asked anyway:
+    the user may have signed in since, and its own answer says."""
+    if not MODEL.fullmatch(h.model):
+        raise Unreachable(h.problem())
+    seen = detect(wait=timeout)
+    if seen is None:
+        raise Unreachable(f"Still looking for {h.name}")
+    found = seen.get(h.id)
+    if (found is None or not found.signed_in) and time.monotonic() - _seen_at > LOOK_AGAIN_S:
+        found = (detect(again=True, wait=timeout) or {}).get(h.id)  # installed or signed in since
     if found is None:
         raise Unreachable(h.problem() or f"{h.name} is not found")
     text = f"{system}\n\n---\n\n{user}" if system else user
@@ -217,25 +257,32 @@ def ask(h: Harness, system: str, user: str, schema: dict | None = None, effort: 
         text += ("\n\n---\n\nAnswer with one JSON object and nothing else, no code fence. "
                  f"It follows this JSON Schema:\n{json.dumps(schema, ensure_ascii=False)}")
     if h.id == "claude-code":
-        args = ["-p", "--safe-mode", "--tools", "", "--no-session-persistence", "--output-format", "json",
+        args = ["-p", "--safe-mode", "--setting-sources", "project", "--tools", "", "--no-session-persistence",
+                "--output-format", "json",
                 "--system-prompt", SYSTEM, *(["--model", h.model] if h.model else []),
                 *(["--effort", effort] if effort else [])]
     else:
         args = ["exec", "--skip-git-repo-check", "--ephemeral", "--sandbox", "read-only", "--ignore-user-config",
-                "--ignore-rules", "--color", "never", "-c", "project_doc_max_bytes=0",
+                "--ignore-rules", "--color", "never", "-c", "project_doc_max_bytes=0", "-c", "web_search=disabled",
+                *(arg for tool in CODEX_TOOLS for arg in ("-c", f"features.{tool}=false")),
                 *(["-c", f"model_reasoning_effort={effort}"] if effort else []),
                 *(["-m", h.model] if h.model else []), "-"]
-    command = ["wsl.exe", "--cd", "/tmp", "-e", found.path, *args] if found.wsl else [found.path, *args]
+    command = (["wsl.exe", "--cd", "/tmp", "-e", "env", f"PATH={found.env_path}", found.path, *args] if found.wsl
+               else [found.path, *args])
     try:
         done = _run(command, text, timeout)
     except FileNotFoundError:
-        detect(again=True)  # uninstalled since: the next request looks again
-        raise Unreachable(f"{h.name} is not found any more at {found.path}") from None
+        done = None
     except subprocess.TimeoutExpired:
         raise Unreachable(f"{h.name} did not answer in {timeout:.0f} s") from None
     except OSError as e:
         raise Unreachable(f"{h.name} does not start: {e}") from None
-    return _claude_answer(done) if h.id == "claude-code" else _codex_answer(done)
+    if done is None or found.wsl and done.returncode == 127 and not done.stdout.strip():  # env: no such file
+        detect(again=True, wait=0)  # uninstalled since: looked for again
+        raise Unreachable(f"{h.name} is not found any more at {found.path}")
+    answer = _claude_answer(done) if h.id == "claude-code" else _codex_answer(done)
+    _answered(found)
+    return answer
 
 
 def _claude_answer(done: subprocess.CompletedProcess) -> str:
@@ -280,5 +327,9 @@ def _run(command: list[str], text: str | None = None, timeout: float = 60) -> su
         done = subprocess.run(command, input=(text or "").encode(), capture_output=True, timeout=timeout,
                               cwd=tempfile.gettempdir() if command[0] == "wsl.exe" else empty, env=env,
                               creationflags=NO_WINDOW)
-    return subprocess.CompletedProcess(done.args, done.returncode, done.stdout.decode("utf-8", "replace"),
-                                       done.stderr.decode("utf-8", "replace"))
+    return subprocess.CompletedProcess(done.args, done.returncode, _text(done.stdout), _text(done.stderr))
+
+
+def _text(output: bytes) -> str:
+    """UTF-8, as the CLIs write; wsl.exe's own messages (and its list) are UTF-16."""
+    return output.decode("utf-16-le" if b"\x00" in output else "utf-8", "replace").replace("\ufeff", "")

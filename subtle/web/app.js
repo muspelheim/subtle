@@ -206,6 +206,7 @@ const RENDER = {
     document.querySelectorAll("#nav button").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
     document.querySelectorAll(".view").forEach((v) => (v.hidden = v.id !== `view-${shown}`));
     $("#nav .rec-dot").hidden = !S.status.recording;
+    if (shown === "settings" && S.found === null) lookForHarnesses();  // Settings › Language model lists them
   },
 
   status() {
@@ -333,7 +334,6 @@ const RENDER = {
 
   settings() {
     const s = S.settings;
-    if (S.found === null && S.view === "settings") lookForHarnesses();
     const toggle = (key) => `<button class="toggle ${s[key] ? "on" : ""}" data-toggle="${key}"></button>`;
     const select = (key, items) => `<select data-set="${key}">${items.map(([v, l]) => `<option value="${esc(v)}" ${String(s[key] ?? "") === String(v) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
     const row = (title, about, control) => `<div class="row"><div class="what"><b>${title}</b><div>${about}</div></div>${control}</div>`;
@@ -598,7 +598,7 @@ async function lookForHarnesses(again = false) {
   if (S.looking) return;
   S.looking = true; mark("settings");
   try { S.found = await api("harnesses", { again }); } catch (err) { toast(err.message, true); S.found = S.found || {}; }
-  S.looking = false; mark("settings", "welcome");
+  S.looking = false; mark("settings", "welcomeFound");
 }
 
 /* ---------------- user actions ---------------- */
@@ -957,6 +957,13 @@ const GEMMA_SIZE = "5.2 GB";
 const STRONG_GPU = 6 * GB;  // Gemma (about 5 GB) and the speech models fit: it runs on the graphics card
 const DISCRETE_GPU = 2 * GB;  // below it, integrated graphics: Gemma runs on the processor (system.DISCRETE)
 
+function welcomeChoice(id, title, about, extra = "") {
+  const w = S.welcome;
+  return `<label class="choice ${w.llm === id ? "selected" : ""}">
+      <input type="radio" name="welcome-llm" value="${id}" ${w.llm === id ? "checked" : ""}>
+      <div><b>${title}</b>${about}${w.llm === id ? extra : ""}</div></label>`;
+}
+
 /* The first start asks two things before anything big is downloaded: the language meetings
    are translated into (from Windows' languages), and where the language model runs. */
 RENDER.welcome = () => {
@@ -967,15 +974,7 @@ RENDER.welcome = () => {
   const gemmaNote = strong ? `<span class="tag good">Recommended: ${esc(gpu.name)}, ${Math.round(gpu.memory / GB)} GB</span>`
     : gpu && gpu.memory >= DISCRETE_GPU ? `<div class="about">${esc(gpu.name)} has ${Math.round(gpu.memory / GB)} GB: if Gemma does not fit there, it runs on the processor, a few seconds a sentence.</div>`
     : `<div class="about">No graphics card of its own here: it runs on the processor, a few seconds a sentence.</div>`;
-  const choice = (id, title, about, extra = "") => `<label class="choice ${w.llm === id ? "selected" : ""}">
-      <input type="radio" name="welcome-llm" value="${id}" ${w.llm === id ? "checked" : ""}>
-      <div><b>${title}</b>${about}${w.llm === id ? extra : ""}</div></label>`;
-  const found = S.harnesses.filter((h) => S.found?.[h.id]).map((h) => {
-    const f = S.found[h.id], wsl = f.where === "WSL";
-    return choice(h.id, `${esc(h.name)}, found ${wsl ? "in WSL" : "on this computer"} <span class="tag good">No key: your ${esc(h.plan)} plan</span>`,
-      `<div class="about">The text of each request goes to ${esc(h.company)} through ${esc(h.name)} and counts against your plan’s limits; the audio never does. A line takes 2–4 s.</div>`
-      + (f.signed_in ? "" : `<div class="about err">Not signed in yet: run <code>${esc(h.sign_in)}</code> in a terminal${wsl ? " in WSL" : ""}.</div>`));
-  }).join("");
+  const choice = welcomeChoice;
   const providers = `<select id="welcome-provider">${S.providers.map((p) => `<option value="${esc(p.id)}" ${p.id === w.provider ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select>`;
   $("#welcome-page").innerHTML = `<div class="welcome">
     <h1>Welcome to Subtle</h1>
@@ -989,7 +988,7 @@ RENDER.welcome = () => {
     <p class="dim">It translates, tidies up dictation and writes notes after a call.</p>
     <div class="choices">
       ${choice("local", `Gemma 4 E4B on this computer · ${GEMMA_SIZE} download`, `<div class="about">Downloaded after the speech models. Nothing you say leaves the computer.</div>${gemmaNote}`)}
-      ${found}
+      <div id="welcome-found">${welcomeFound(choice)}</div>
       ${choice("api", "My own API key", `<div class="about">Anthropic, OpenAI, Google or any OpenAI-compatible server. The text of each request goes to that provider and is billed to your key; the audio never does.</div>`, providers)}
       ${choice("none", "Later", `<div class="about">Speech is transcribed; translation, polished dictation and notes wait until you choose in Settings.</div>`)}
     </div>
@@ -997,6 +996,20 @@ RENDER.welcome = () => {
       <span class="dim" id="welcome-progress"></span></div>
   </div>`;
   RENDER.welcomeProgress();
+};
+// The agent CLIs found: offered as soon as the look ends, in their own place (a redrawn page would close an open list).
+function welcomeFound(choice) {
+  const w = S.welcome;
+  return S.harnesses.filter((h) => S.found?.[h.id]).map((h) => {
+    const f = S.found[h.id], wsl = f.where === "WSL";
+    return choice(h.id, `${esc(h.name)}, found ${wsl ? "in WSL" : "on this computer"} <span class="tag good">No key: your ${esc(h.plan)} plan</span>`,
+      `<div class="about">The text of each request goes to ${esc(h.company)} through ${esc(h.name)} and counts against your plan’s limits; the audio never does. A line takes 2–4 s.</div>`
+      + (f.signed_in ? "" : `<div class="about err">Not signed in yet: run <code>${esc(h.sign_in)}</code> in a terminal${wsl ? " in WSL" : ""}.</div>`));
+  }).join("");
+}
+RENDER.welcomeFound = () => {
+  const el = $("#welcome-found");
+  if (el) el.innerHTML = welcomeFound(welcomeChoice);
 };
 // Status events come with every downloaded MiB: they redraw this line only, not the page (an open list would close).
 RENDER.welcomeProgress = () => {

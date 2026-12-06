@@ -99,7 +99,8 @@ def test_claude_code_runs_headless_with_the_text_on_stdin(cli):
                          effort="low", timeout=20)
     assert answer == "Guten Morgen"
     a = args(cli)
-    assert a[:3] == ["-p", "--safe-mode", "--tools"] and a[3] == ""  # no tools, no CLAUDE.md, hooks or MCP
+    assert a[:5] == ["-p", "--safe-mode", "--setting-sources", "project", "--tools"] and a[5] == ""
+    # no tools, no CLAUDE.md, hooks, MCP or the user's settings (an advisor, a reply language)
     for flag in ("--no-session-persistence", "--system-prompt"):
         assert flag in a
     assert a[a.index("--output-format") + 1] == "json" and a[a.index("--model") + 1] == "haiku"
@@ -132,6 +133,9 @@ def test_codex_runs_exec_with_its_answer_on_stdout(cli):
                  "model_reasoning_effort=medium"):
         assert flag in a
     assert a[a.index("--sandbox") + 1] == "read-only" and a[a.index("-m") + 1] == "gpt-6.2-sol"
+    for off in ("features.shell_tool=false", "features.unified_exec=false", "features.code_mode_host=false",
+                "web_search=disabled"):  # nothing to run, read or fetch with
+        assert off in a
 
 
 def test_codex_failing_gives_its_error(cli, monkeypatch):
@@ -154,33 +158,87 @@ def test_one_uninstalled_since_it_was_found(cli, tmp_path):
     assert "claude-code" not in harness.looked()  # the next request looks again
 
 
-def test_in_wsl_it_runs_through_wsl_exe(cli, monkeypatch):
-    monkeypatch.setattr(harness, "_seen", {"claude-code": harness.Found("claude-code", "/home/u/.local/bin/claude",
-                                                                         True, "9.9.9", True)})
+IN_WSL = harness.Found("claude-code", "/home/u/.local/bin/claude", True, "9.9.9", True, "/home/u/.local/bin:/usr/bin")
+
+
+def wsl_answers(monkeypatch, returncode: int, stdout: str, stderr: str = "") -> list:
     ran = []
+    monkeypatch.setattr(harness, "_seen", {"claude-code": IN_WSL})
+    monkeypatch.setattr(harness, "_run", lambda command, text=None, timeout=60:
+                        ran.append(command) or subprocess.CompletedProcess(command, returncode, stdout, stderr))
+    return ran
 
-    def run(command, text=None, timeout=60):
-        ran.append(command)
-        return subprocess.CompletedProcess(command, 0, json.dumps({"result": "ok", "is_error": False}), "")
 
-    monkeypatch.setattr(harness, "_run", run)
+def test_in_wsl_it_runs_through_wsl_exe_with_the_path_it_was_found_with(cli, monkeypatch):
+    ran = wsl_answers(monkeypatch, 0, json.dumps({"result": "ok", "is_error": False}))
     assert harness.ask(harness.Harness("claude-code", "haiku"), "", "Hi", timeout=20) == "ok"
-    assert ran[0][:5] == ["wsl.exe", "--cd", "/tmp", "-e", "/home/u/.local/bin/claude"] and ran[0][5] == "-p"
+    assert ran[0][:8] == ["wsl.exe", "--cd", "/tmp", "-e", "env", "PATH=/home/u/.local/bin:/usr/bin",
+                          "/home/u/.local/bin/claude", "-p"]
+
+
+def test_one_uninstalled_from_wsl_is_looked_for_again(cli, monkeypatch):
+    ran = wsl_answers(monkeypatch, 127, "", "env: ‘/home/u/.local/bin/claude’: No such file or directory")
+    looks = []
+    monkeypatch.setattr(harness, "_in_wsl", lambda: looks.append(1) or {})
+    monkeypatch.setattr(harness, "WINDOWS", True)
+    with pytest.raises(cloud.Unreachable, match="not found any more"):
+        harness.ask(harness.Harness("claude-code", "haiku"), "", "Hi", timeout=20)
+    assert looks and "claude-code" not in harness.looked()  # looked for again: gone from WSL
 
 
 def test_wsl_is_asked_once_for_both(monkeypatch):
-    out = ("claude\t/home/u/.local/bin/claude\t2.1.337 (Claude Code)\t1\n"
+    out = ("PATH\t/home/u/.nvm/bin:/usr/bin:/mnt/c/Program Files/x\n"
+           "claude\t/home/u/.local/bin/claude\t2.1.337 (Claude Code)\t1\n"
            "codex\t/home/u/.local/bin/codex\tcodex-cli 0.172.0\t0\n"
            "codex\tnot a path\t\t\n")
     asked = []
     monkeypatch.setattr(harness.shutil, "which", lambda exe, path=None: "C:\\Windows\\system32\\wsl.exe")
-    monkeypatch.setattr(harness, "_run", lambda command, text=None, timeout=60:
-                        asked.append(command) or subprocess.CompletedProcess(command, 0, out, ""))
+    monkeypatch.setattr(harness, "_run", lambda command, text=None, timeout=60: asked.append(command) or
+                        subprocess.CompletedProcess(command, 0, "Debian\r\n" if "-l" in command else out, ""))
     found = harness._in_wsl()
-    assert len(asked) == 1 and asked[0] == ["wsl.exe", "--cd", "/tmp", "-e", "sh", "-ls"]  # the script on stdin
+    assert asked == [["wsl.exe", "-l", "-q"], ["wsl.exe", "--cd", "/tmp", "-e", "sh", "-ls"]]  # the script on stdin
     assert found["claude-code"] == harness.Found("claude-code", "/home/u/.local/bin/claude", True,
-                                                 "2.1.337 (Claude Code)", True)
+                                                 "2.1.337 (Claude Code)", True, "/home/u/.nvm/bin:/usr/bin:/mnt/c/Program Files/x")
     assert found["codex"].signed_in is False and found["codex"].where == "WSL"
+
+
+def test_without_a_wsl_distribution_wsl_exe_is_not_asked_to_run_anything(monkeypatch):
+    asked = []
+    monkeypatch.setattr(harness.shutil, "which", lambda exe, path=None: "C:\\Windows\\system32\\wsl.exe")
+    monkeypatch.setattr(harness, "_run", lambda command, text=None, timeout=60:
+                        asked.append(command) or subprocess.CompletedProcess(command, 1, "", "install WSL"))
+    assert harness._in_wsl() == {} and asked == [["wsl.exe", "-l", "-q"]]
+
+
+def test_wsl_exe_speaks_utf_16():
+    assert harness._text("Debian\r\n".encode("utf-16-le")) == "Debian\r\n"
+    assert harness._text("Guten Morgen, «всем»".encode()) == "Guten Morgen, «всем»"
+
+
+def test_one_found_signed_out_is_asked_anyway_and_then_counts_as_signed_in(cli, monkeypatch):
+    monkeypatch.setenv("SIGNED_IN", "false")
+    harness.detect()
+    monkeypatch.delenv("SIGNED_IN")  # signed in since
+    h = harness.Harness("claude-code", "haiku")
+    assert "not signed in" in h.problem()
+    assert harness.ask(h, "", "Hi", timeout=20) == "Guten Morgen"
+    assert h.problem() is None
+
+
+def test_one_installed_since_the_look_is_found_before_a_request(cli, monkeypatch, tmp_path):
+    script = (tmp_path / "bin" / "codex").read_text()
+    (tmp_path / "bin" / "codex").unlink()
+    harness.detect()
+    (tmp_path / "bin" / "codex").write_text(script)
+    (tmp_path / "bin" / "codex").chmod(0o755)
+    monkeypatch.setattr(harness, "LOOK_AGAIN_S", 0)
+    assert harness.ask(harness.Harness("codex", ""), "", "Hallo", timeout=20) == "Hallo"
+
+
+def test_a_request_does_not_wait_past_its_time_for_a_look(cli):
+    with harness._looking:  # a look that takes long, in another thread
+        with pytest.raises(cloud.Unreachable, match="Still looking for Codex"):
+            harness.ask(harness.Harness("codex", ""), "", "Hi", timeout=0.1)
 
 
 def test_on_windows_one_signed_in_in_wsl_wins_over_one_signed_out_here(cli, monkeypatch):
@@ -212,16 +270,25 @@ def test_the_language_model_asks_the_chosen_cli(cli):
 
 def test_chosen_in_settings_found_and_tested(cli, tmp_path):
     choose(tmp_path / "data", llm_provider="claude-code", llm_models={"claude-code": "sonnet"})
-    c = Controller()
-    assert llm.remote() == harness.Harness("claude-code", "sonnet") and c.status()["translator"] == "ready"
+    c = Controller()  # looks for it at once, in the background
+    assert llm.remote() == harness.Harness("claude-code", "sonnet")
     names = {h["id"]: h["name"] for h in c.api_state()["harnesses"]}
     assert names == {"claude-code": "Claude Code", "codex": "Codex"}
     found = c.api_harnesses()
+    assert c.status()["translator"] == "ready"
     assert found["claude-code"]["version"] == "9.9.9 (Claude Code)" and found["claude-code"]["where"] == "this computer"
     tested = c.api_llm_test()
     assert tested["error"] is None and tested["reply"] == "Guten Morgen"
     assert tested["models"] == ["haiku", "sonnet", "opus", "fable"]
     assert "sonnet" in args(cli)
+
+
+def test_the_status_says_loading_until_the_first_look(cli, tmp_path):
+    c = Controller()
+    llm.use(harness.Harness("codex", ""))
+    assert c.status()["translator"] == "loading"
+    c.api_harnesses()
+    assert c.status()["translator"] == "ready"
 
 
 def test_chosen_but_not_installed_says_so(cli, tmp_path):

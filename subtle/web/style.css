@@ -321,6 +321,7 @@ mark { background: var(--accent-soft); color: var(--text); border-radius: 3px; p
 .welcome { max-width: 640px; }
 .welcome h2 { margin-top: 26px; }
 .choices { display: flex; flex-direction: column; gap: 8px; }
+#welcome-found { display: contents; }  /* its choices are the list's own */
 .choice { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); cursor: pointer; transition: border-color .15s, background .15s; }
 .choice:hover { border-color: var(--line-2); }
 .choice.selected { border-color: var(--accent); background: var(--panel-2); }
