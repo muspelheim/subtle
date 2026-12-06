@@ -88,7 +88,10 @@ main { position: relative; min-width: 0; height: 100%; overflow: hidden; }
 .fields { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; flex: 1; min-width: 0; }
 .fields.wide { flex: none; }
 .fields .arrow { color: var(--faint); margin-bottom: 8px; }
-.toolbar select { width: 168px; }
+.toolbar .field { flex: 1 1 120px; max-width: 168px; }  /* narrower before a row wraps */
+.toolbar .fields { container-type: inline-size; }
+@container (width < 536px) { .toolbar .fields .arrow { display: none; } }  /* the four fields wrap: an arrow would end a row */
+.toolbar select { width: 100%; }
 .field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .field > span { font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .5px; padding-left: 2px; }
 select, input[type=text], input[type=password], input[type=number], textarea {
