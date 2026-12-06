@@ -8,6 +8,11 @@ a meeting (audio.wav + transcript.md) under History.
 
 from __future__ import annotations
 
+import re
+import shutil
+import subprocess
+import sys
+import threading
 import time
 from pathlib import Path
 
@@ -28,23 +33,55 @@ PAD = SAMPLE_RATE // 5           # each stretch starts and ends 0.2 s outside it
 DIARIZE_STEP = 15 * SAMPLE_RATE  # audio added per diarization round
 
 
-def decode(path: str, progress=lambda share: None) -> np.ndarray:
-    """Any audio or video file -> 16 kHz mono float32 (PyAV bundles FFmpeg)."""
-    import av
+def ffmpeg() -> str:
+    """The ffmpeg program files are read with: the LGPL, audio-only build beside the
+    installed core (packaging/ffmpeg.sh), the one build-windows.sh leaves in build/ffmpeg
+    for run.cmd, or one on the PATH."""
+    name = "ffmpeg.exe" if sys.platform == "win32" else "ffmpeg"
+    beside = (Path(sys.executable).parent if getattr(sys, "frozen", False)
+              else Path(__file__).resolve().parents[1] / "build" / "ffmpeg")
+    if (beside / name).is_file():
+        return str(beside / name)
+    if found := shutil.which("ffmpeg"):
+        return found
+    raise RuntimeError("Reading files needs FFmpeg: it comes with the installed app (with run.cmd, "
+                       "build the installer once with packaging/build-windows.sh, or put ffmpeg on the PATH)")
 
-    chunks = []
-    with av.open(path) as container:
-        stream = container.streams.audio[0]
-        duration = float(stream.duration * stream.time_base) if stream.duration else 0.0
-        resampler = av.AudioResampler(format="flt", layout="mono", rate=SAMPLE_RATE)
-        for frame in container.decode(stream):
-            for out in resampler.resample(frame):
-                chunks.append(out.to_ndarray().reshape(-1))
-            if duration and frame.time is not None:
-                progress(min(frame.time / duration, 1.0))
-        for out in resampler.resample(None):
-            chunks.append(out.to_ndarray().reshape(-1))
-    return np.concatenate(chunks).astype(np.float32) if chunks else np.zeros(0, np.float32)
+
+def decode(path: str, progress=lambda share: None) -> np.ndarray:
+    """Any audio or video file -> 16 kHz mono float32: its first audio stream, decoded
+    and resampled by ffmpeg in a process of its own."""
+    args = [ffmpeg(), "-nostdin", "-hide_banner", "-loglevel", "info", "-i", path, "-map", "0:a:0",
+            "-ac", "1", "-ar", str(SAMPLE_RATE), "-f", "f32le", "-"]
+    proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    said: list[str] = []      # what ffmpeg wrote: the reason, if it fails
+    duration = [0.0]          # seconds, from the input's "Duration: 00:01:02.50" line
+
+    def listen():
+        for raw in proc.stderr:
+            line = raw.decode("utf-8", "replace").strip()
+            if found := re.search(r"Duration: (\d+):(\d\d):(\d\d(?:\.\d+)?)", line):
+                h, m, s = found.groups()
+                duration[0] = int(h) * 3600 + int(m) * 60 + float(s)
+            if line:
+                said[:] = (said + [line])[-8:]
+
+    reader = threading.Thread(target=listen, name="ffmpeg-stderr", daemon=True)
+    reader.start()
+    chunks, read = [], 0
+    while block := proc.stdout.read(1 << 20):
+        chunks.append(block)
+        read += len(block)
+        if duration[0]:
+            progress(min(read / (4 * SAMPLE_RATE) / duration[0], 1.0))
+    proc.wait()
+    reader.join(timeout=5)
+    if proc.returncode != 0:
+        why = next((line for line in reversed(said) if "matches no streams" in line), None)
+        raise RuntimeError("This file has no audio" if why else f"Could not read the file: {said[-1] if said else proc.returncode}")
+    data = b"".join(chunks)
+    return np.frombuffer(data[:len(data) - len(data) % 4], np.float32).copy()
 
 
 def stretches(vad_model, pcm: np.ndarray) -> list[tuple[int, int]]:

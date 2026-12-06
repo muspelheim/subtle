@@ -28,7 +28,8 @@
       "icons/icon.ico"
     ],
     "resources": {
-      "../build/core/subtle-core/": "core/"
+      "../build/core/subtle-core/": "core/",
+      "../build/legal/": "legal/"
     }
   },
   "plugins": {

@@ -1,0 +1,39 @@
+SUBTLE: LICENCE
+
+Copyright (c) 2026 Yauheni Padniuk, trading as Appkin, Poland. hello@appkin.dev
+
+1. Use. You may install Subtle on the computers you use and use it, free of charge,
+   for personal and work purposes.
+
+2. Distribution. You may not sell, rent or redistribute Subtle, or present it as your
+   own, except where the licence of one of its third-party parts allows it for that part.
+
+3. Third-party parts. Subtle includes software by others under their own licences,
+   listed with their texts in THIRD-PARTY-NOTICES.txt beside this file. Nothing in this
+   licence limits the rights those licences give you. In particular, for the parts under
+   the GNU Lesser General Public License (FFmpeg, pynput, and libsoxr in python-soxr), you
+   may modify them, replace them in your copy of Subtle with versions you build or
+   obtain, and reverse engineer Subtle as far as needed to debug such modifications.
+   Their source is in the sources folder beside this file; pynput's source files are
+   core\_internal\pynput themselves.
+
+4. Models. On first use Subtle downloads speech and language models from their
+   publishers. Each comes under its own licence (THIRD-PARTY-NOTICES.txt).
+
+5. Recording. Subtle records what your computer plays and what your microphone hears.
+   Tell the people on a call that you record it, and get any consent the law requires
+   where you and they are.
+
+6. Your own API key. If you give Subtle an API key, the text of each request goes to
+   that provider, under its terms and at your cost.
+
+7. No warranty. Subtle is provided as it is, without warranty of any kind, to the
+   extent the law allows. Transcripts, translations and notes can be wrong: check what
+   matters.
+
+8. Liability. To the extent the law allows, the author is not liable for damage arising
+   from the use of Subtle. Nothing here limits liability that the law does not allow to
+   be limited, or your rights as a consumer.
+
+9. Law. Polish law applies, without depriving you of the protection the consumer law of
+   the country where you live gives you.

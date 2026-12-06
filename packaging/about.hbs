@@ -1,0 +1,16 @@
+THE WINDOW AND TRAY SHELL (Subtle.exe): ITS RUST CRATES
+------------------------------------------------------------------------------
+{{#each overview}}
+{{{name}}}: {{count}} crate(s)
+{{/each}}
+
+{{#each licenses}}
+------------------------------------------------------------------------------
+{{{name}}} ({{{id}}}), used by:
+{{#each used_by}}
+  {{crate.name}} {{crate.version}}
+{{/each}}
+
+{{{text}}}
+
+{{/each}}

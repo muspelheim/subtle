@@ -116,8 +116,10 @@ def test_server_listens_locally_on_a_free_port_and_wants_its_key(fake):
 def test_the_local_server_is_not_asked_through_a_proxy(fake):
     llm.start()
     assert json.loads(llm.complete("", "hello"))["messages"][-1]["content"] == "hello"
-    with pytest.raises(urllib.error.URLError) as proxied:  # urllib's default goes to the (dead) proxy
-        urllib.request.urlopen(f"{llm._server.url}/health", timeout=5)
+    # urllib's default opener goes to the (dead) proxy. A fresh one: urlopen's is built
+    # once, by whichever test asked first, with the proxy settings of that moment.
+    with pytest.raises(urllib.error.URLError) as proxied:
+        urllib.request.build_opener().open(f"{llm._server.url}/health", timeout=5)
     assert not isinstance(proxied.value, urllib.error.HTTPError)
 
 

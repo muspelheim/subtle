@@ -1,0 +1,20 @@
+DOWNLOADED BY SUBTLE, NOT PART OF THE INSTALLER
+------------------------------------------------------------------------------
+Subtle downloads these from their publishers when they are first needed, each checked
+against its SHA-256. They come under their own licences:
+
+Speech models: GGUF builds for transcribe.cpp by handy-computer (huggingface.co/handy-computer),
+quantized from these originals:
+  Parakeet Ultra (Moondream, post-trained from NVIDIA Parakeet TDT 0.6B v3)  CC BY 4.0
+  Nemotron 3.5 ASR Streaming 0.6B (NVIDIA)                                     OpenMDW 1.1
+  Silero VAD v6.2 (Silero)                                                     MIT
+  Streaming Sortformer 4spk v2.1 (NVIDIA)                                      NVIDIA Open Model License
+  Qwen3-ASR 1.7B (Qwen), optional                                              Apache 2.0
+  Parakeet TDT 0.6B v3 (NVIDIA), optional                                      CC BY 4.0
+  Whisper Large v3 Turbo (OpenAI), optional                                    MIT
+  Canary 1B v2 (NVIDIA), optional                                              CC BY 4.0
+  GigaAM v3 (ai-sage), optional                                                MIT
+
+Language model, unless you choose an API with your own key:
+  Gemma 4 E4B (Google DeepMind), Google's 4-bit build                          Apache 2.0
+  llama.cpp (ggml-org), which runs it                                          MIT

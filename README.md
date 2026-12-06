@@ -314,6 +314,15 @@ stderr) и, если вышла версия новее, предлагает е
    packaging/build-windows.sh     # → build/installers/Subtle_<версия>_x64-setup.exe
    ```
 
+   По пути образ собирает `ffmpeg.exe` (`packaging/ffmpeg.sh`: FFmpeg под
+   LGPL, только чтение звука, без GPL-частей), а `build-windows.sh` кладёт его
+   в ядро и в `build/ffmpeg/` (его берёт страница Files под `run.cmd`; или
+   ffmpeg из PATH) и собирает `build/legal/` → `legal\` установщика:
+   `LICENSE.txt` (лицензия Subtle), `THIRD-PARTY-NOTICES.txt` (FFmpeg,
+   Python-часть ядра по dist-info сборки, Rust-крейты по `cargo about`,
+   скачиваемые модели), тексты LGPL/GPL и исходники LGPL-частей (FFmpeg,
+   python-soxr с libsoxr; pynput лежит в ядре своими `.py`).
+
    Windows: `Subtle_<версия>_x64-setup.exe` ставится для текущего
    пользователя в `%LOCALAPPDATA%\Subtle`; данные — в
    `%LOCALAPPDATA%\io.github.muspelheim.subtle` (при первом запуске туда
