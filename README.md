@@ -387,7 +387,7 @@ mkdir -p ~/.config/subtle && docker run --rm -it --user "$(id -u):$(id -g)" -e H
 закоммитить, затем
 
 ```
-packaging/release.sh 0.2.0
+packaging/release.sh 0.3.0
 ```
 
 Скрипт собирает ядро на Windows и инсталлятор в Docker — оба из закоммиченного
