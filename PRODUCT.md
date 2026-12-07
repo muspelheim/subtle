@@ -138,7 +138,7 @@ Gemma 4 E4B in llama.cpp does translation, polishing and notes.
   - whole-phrase translation turned 163 lines into 100 and 72 fragments into 9;
   - speaker labels match a whole-recording labelling 95–100%;
   - the dictation speed table per hardware.
-- **Screenshot.** `docs/screenshot.png`.
+- **Screenshots.** `landing/assets/img/`: a meeting in English translated into Spanish, its notes, dictation, the Claude settings.
 - **Absent, and not to be fabricated:** customers, testimonials, user counts, press, prices, reviews and comparison benchmarks against competitors.
 
 ## Product Principles

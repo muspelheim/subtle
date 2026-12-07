@@ -1,4 +1,4 @@
-//! Updates (README, «Обновления»): 20 s after the start, then every hour and on
+//! Updates (README, "Updates"): 20 s after the start, then every hour and on
 //! "Check now", the updater plugin reads the manifest, and takes a newer version
 //! only with a signature by `updater.pub`'s key that names that version
 //! (`requireSignedVersion`). It downloads at once and installs once the core says

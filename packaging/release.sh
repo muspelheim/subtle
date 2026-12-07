@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds, signs and publishes one version of Subtle for Windows, from WSL on the owner's
 # machine (no CI). Mac and Linux files join the same folder when they are built
-# (README, «Обновления»), and publish.sh takes whatever is there.
+# (README, "Updates"), and publish.sh takes whatever is there.
 #
 #   packaging/release.sh VERSION [--no-publish]
 #

@@ -15,7 +15,7 @@ from . import languages, llm
 # text. On a real call Gemma 4 E4B given this prompt kept names and acronyms and
 # did not finish cut-off sentences. Telling it that the text may be such a
 # fragment, in a system prompt or here, only made it more literal ("compliance"
-# -> "соответствие").
+# translated by its dictionary sense, not as the term).
 PROMPT = (
     "You are a professional {sl} ({sc}) to {tl} ({tc}) translator in a live meeting. "
     "{context}{terms}Keep names of products, systems and people as they are. "
@@ -31,7 +31,7 @@ def prompt(text: str, lang: str | None, target: str, earlier=(), terms=()) -> st
     tl = languages.name(target)
     context = "Earlier in the meeting:\n" + "\n".join(earlier) + "\n\n" if earlier else ""
     # The user's vocabulary: product names the recognizer may write in lower case
-    # ("liquid") would otherwise be translated as words ("жидкость").
+    # ("liquid") would otherwise be translated as words (the substance, not the product).
     terms = f"Names and terms of this meeting, kept as written: {', '.join(terms)}. " if terms else ""
     return PROMPT.format(sl=sl, sc=sc, tl=tl, tc=target, context=context, terms=terms, text=text)
 

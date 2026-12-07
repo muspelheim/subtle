@@ -486,7 +486,7 @@
       "kind": "custom",
       "refersTo": "transcript",
       "description": "A speaker header, then the original in Ash and the translation at 19px, behind the speaker's rule.",
-      "html": "<div class=\"ds-entry\"><div class=\"ds-who\"><i></i>Speaker 1 <span class=\"ds-t\">12:04</span></div><div class=\"ds-line\"><div class=\"ds-orig\"><span class=\"ds-lang\">EN</span>We moved the deadline to Thursday.</div><div class=\"ds-tr\">Мы перенесли срок на четверг.</div></div></div>",
+      "html": "<div class=\"ds-entry\"><div class=\"ds-who\"><i></i>Speaker 1 <span class=\"ds-t\">12:04</span></div><div class=\"ds-line\"><div class=\"ds-orig\"><span class=\"ds-lang\">EN</span>We moved the deadline to Thursday.</div><div class=\"ds-tr\">Movimos la fecha límite al jueves.</div></div></div>",
       "css": ".ds-entry { font: 14px/1.45 \"Segoe UI Variable Text\", \"Segoe UI\", system-ui, sans-serif; color: var(--text, #e8ebef); max-width: 560px; } .ds-who { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 12px; font-weight: 600; letter-spacing: .3px; color: var(--spk1, #6aa8ff); } .ds-who i { width: 8px; height: 8px; border-radius: 50%; background: currentColor; } .ds-t { color: var(--faint, #848a90); font-weight: 400; font-variant-numeric: tabular-nums; } .ds-line { padding: 3px 0 7px 16px; margin-left: 3px; border-left: 2px solid color-mix(in srgb, var(--spk1, #6aa8ff) 45%, transparent); } .ds-orig { color: var(--dim, #9aa1a9); font-size: 13.5px; } .ds-lang { font-size: 10.5px; font-weight: 700; color: var(--faint, #848a90); border: 1px solid var(--line-2, #3f4246); border-radius: 4px; padding: 0 4px; margin-right: 7px; vertical-align: 1px; } .ds-tr { font-size: 19px; line-height: 1.4; margin-top: 2px; }"
     },
     {

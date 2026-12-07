@@ -1,467 +1,491 @@
 # Subtle
 
-Локальное приложение для Windows, три режима на одном движке:
+A local app for Windows: three modes on one engine.
 
-- **Встреча.** Слушает то, что играет в наушниках (Zoom, Teams, Meet), и ваш
-  микрофон (тот, что выбран в Windows по умолчанию, или любой из списка; если он
-  выключен, Subtle об этом скажет). Показывает живой текст, затем чистовой
-  вариант со спикерами и переводом. После встречи — заметки: итог, решения,
-  что пообещали вы и что пообещали вам. Все встречи ищутся, а Claude может
-  читать их через MCP.
-- **Диктовка.** Держите горячую клавишу, говорите, отпустите — текст
-  вставляется в активное окно, при желании сразу переведённым (говорите
-  по-русски, в Slack уходит по-английски). В режиме «Polished» оговорки,
-  «эээ» и «ну короче» убираются, а «в три, нет, в четыре» становится «at four».
-  Внизу экрана, поверх любого окна, видно, что происходит и сколько длится:
-  «Listening 4.2 s» с уровнем микрофона, «Recognizing», «Polishing», после
-  выгрузки моделей — «Loading speech models» и «Starting the language model»,
-  в конце «Pasted in 0.45 s · recognize 0.03 s · polish 0.38 s». Плашка не
-  забирает фокус и не попадает в трансляцию экрана. Каждая диктовка
-  сохраняется на компьютере: дословно, как вставлена, со временем по шагам и
-  аудио (страница Dictation, выключается в настройках).
-- **Файл.** Записанная встреча или интервью (mp4, m4a, mp3, wav…) в лучшем
-  качестве: финальная модель, спикеры по всему файлу, перевод.
+- **Meeting.** It listens to what plays in your headphones (Zoom, Teams, Meet)
+  and to your microphone (the one Windows uses by default, or any from the
+  list; if it is muted, Subtle says so). It shows live text, then the final
+  version with speakers and a translation. After the meeting it writes notes:
+  the summary, the decisions, what you promised and what was promised to you.
+  Every meeting is searchable, and Claude can read them over MCP.
+- **Dictation.** Hold the hotkey, speak, let go: the text is pasted into the
+  active window, translated if you like (speak Russian, and English goes to
+  Slack). In "Polished" mode slips of the tongue, "um" and "you know" are
+  dropped, and "at three, no, at four" becomes "at four". At the bottom of the
+  screen, above any window, you see what is happening and how long it takes:
+  "Listening 4.2 s" with the microphone level, "Recognizing", "Polishing",
+  after the models were unloaded "Loading speech models" and "Starting the
+  language model", and at the end "Pasted in 0.45 s · recognize 0.03 s ·
+  polish 0.38 s". The pill does not take the focus and does not show in a
+  screen share. Every dictation is kept on the computer: word for word, as
+  pasted, with the time of each step and the audio (the Dictation page; it can
+  be turned off in Settings).
+- **File.** A recorded meeting or interview (mp4, m4a, mp3, wav…) at the best
+  quality: the final model, speakers across the whole file, a translation.
 
-Всё считается на вашем компьютере: распознавание через
-[transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (движок
-[Handy](https://github.com/cjpais/Handy), GGUF-модели `handy-computer/*` с
-проверкой SHA-256), перевод — встроенная языковая модель Gemma 4 E4B в
-[llama.cpp](https://github.com/ggml-org/llama.cpp). Ставить ничего, кроме
-Python, не нужно: модели и llama.cpp скачиваются сами. Перевод, полировку
-диктовки и заметки можно отдать API со своим ключом (см. «Свой API-ключ»);
-распознавание речи остаётся на компьютере всегда.
+Everything runs on your computer: speech recognition with
+[transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (the engine
+of [Handy](https://github.com/cjpais/Handy), `handy-computer/*` GGUF models
+checked against their SHA-256), translation with the built-in language model
+Gemma 4 E4B in [llama.cpp](https://github.com/ggml-org/llama.cpp). Nothing but
+Python needs installing: the models and llama.cpp download themselves.
+Translation, dictation polishing and notes can go to an API with your own key
+(see "Your own API key"); speech recognition always stays on the computer.
 
-![screenshot](docs/screenshot.png)
+![The Meeting page during a call: each line in English, with its Spanish translation below](landing/assets/img/meeting.webp)
 
-## Как это работает
+## How it works
 
 ```
-звук ─► Silero VAD ─► куски речи от паузы до паузы (≤ 8 с)
-          │
-          ├─► Nemotron 3.5 Streaming ─► живое превью, пока человек говорит
-          │
-          └─► кусок закончился ─► финальная модель слушает его ещё раз
-                (Parakeet Ultra по умолчанию; словарь терминов; таймкоды слов)
-                     ─► предложения ─► «Я» (микрофон) или спикер встречи (Sortformer)
-                                     ─► перевод (Gemma 4) ─► окно + subtle.db + audio.wav
+audio ─► Silero VAD ─► speech chunks from pause to pause (≤ 8 s)
+           │
+           ├─► Nemotron 3.5 Streaming ─► live preview while the person speaks
+           │
+           └─► the chunk ends ─► the final model listens to it again
+                 (Parakeet Ultra by default; vocabulary; word timestamps)
+                      ─► sentences ─► "Me" (microphone) or a meeting speaker (Sortformer)
+                                    ─► translation (Gemma 4) ─► window + subtle.db + audio.wav
 ```
 
-- **Два прохода.** Потоковый Nemotron быстрый, но в оценках Handy у него RU C
-  и EN B. Финальный текст делает offline-модель на выбор (как в Handy): на
-  записи реальной встречи Parakeet Ultra дал «100k but actual price was 80k»
-  там, где Nemotron писал «one hundred K butal privacy eighty K».
-  Qwen3-ASR 1.7B ещё точнее и слушается словаря («Gemini or Claude»), но
-  медленнее. Модели переключаются в разделе **Models**.
-- **Громкость.** Звук встречи часто тихий, а точность моделей сильно падает на
-  тихой речи. Поэтому уровень речи подтягивается к −26 dBFS (максимум +34 дБ),
-  отдельно для звука встречи и для микрофона. Из 7.1-гарнитуры берутся только
-  каналы со звуком.
-- **Я и они.** Микрофон и звук встречи идут отдельными дорожками: фраза ваша
-  («Me»), если на микрофоне она заметно громче звука встречи (+10 дБ). Эхо от
-  колонок и выключенный микрофон за вас не принимаются. Спикеров ищут только в
-  звуке встречи.
-- **Спикеры.** Streaming Sortformer каждые 5 с размечает последние 2 минуты.
-  Номера переносятся между раундами по перекрытию, а голоса тех, кто давно
-  молчал, подклеиваются образцами. На тестах совпадение с разметкой целой
-  записи — 95–100%, вернувшиеся спикеры получают прежний номер. Максимум
-  4 голоса одновременно.
-- **Перевод** делает Gemma 4 E4B (Apache 2.0) прямо на видеокарте, ~0.3 с на
-  фразу. На записи реальной встречи она сохраняла названия и аббревиатуры
-  («MP», «KBO»), где TranslateGemma писала «депутатов» и додумывала
-  недосказанное. Идёт по законченным фразам. Для полных предложений модели
-  передаются две предыдущие фразы (так «cleanup» становится «очисткой», а не
-  «уборкой»). Названия продуктов и систем не переводятся. Фразы на целевом
-  языке не дублируются.
-- **Целые фразы.** Люди делают паузы посреди предложения, и каждая пауза
-  резала его на обрывки, которые переводились по отдельности («It's» →
-  «Это», «working we have for both» → «работаем мы для обоих»). Теперь
-  незаконченная фраза ждёт продолжения (пауза до 1.5 с, тот же человек) и
-  переводится целиком; пока ждёт, она видна серым живым текстом. На записи
-  реальной встречи 163 строки стали 100, обрывков — 9 вместо 72.
-- **Язык встречи.** Если язык речи не выбран, он определяется по большинству:
-  одна фраза, услышанная как немецкая посреди английской встречи, больше не
-  переключает распознавание на немецкий.
-- **Словарь** из настроек помогает и распознаванию, и переводу: названия
-  оттуда («Liquid») не переводятся словами («жидкость»).
-- **Чистка текста** как в Handy: «uh, um, hmm, хм» и повторы слов убираются.
+- **Two passes.** Streaming Nemotron is fast, but Handy rates it C for Russian
+  and B for English. The final text comes from an offline model of your choice
+  (as in Handy): on a recording of a real meeting Parakeet Ultra gave "100k but
+  actual price was 80k" where Nemotron wrote "one hundred K butal privacy
+  eighty K". Qwen3-ASR 1.7B is more accurate still and follows the vocabulary
+  ("Gemini or Claude"), but slower. Models are switched on the **Models** page.
+- **Loudness.** Meeting audio is often quiet, and the models' accuracy drops
+  sharply on quiet speech. So the speech level is raised to −26 dBFS (at most
+  +34 dB), separately for the meeting audio and the microphone. From a 7.1
+  headset only the channels with sound are taken.
+- **Me and them.** The microphone and the meeting audio are separate tracks: a
+  sentence is yours ("Me") if it is clearly louder on the microphone than in
+  the meeting audio (+10 dB). Echo from speakers and a muted microphone are
+  not taken for you. Speakers are looked for in the meeting audio only.
+- **Speakers.** Streaming Sortformer labels the last 2 minutes every 5 s.
+  Numbers carry over between rounds by overlap, and the voices of people who
+  have been quiet for a while are matched by samples. In tests the labels
+  agree with those of the whole recording 95–100% of the time, and a speaker
+  who comes back gets their old number. At most 4 voices at once.
+- **Translation** is done by Gemma 4 E4B (Apache 2.0) right on the graphics
+  card, ~0.3 s a sentence. On a recording of a real meeting it kept names and
+  abbreviations ("MP", "KBO") where TranslateGemma wrote "members of
+  parliament" and made up what was left unsaid. It works on finished
+  sentences. For whole sentences the model gets the two previous sentences
+  too (so "cleanup" is translated as clean-up of data, not of a room). Names
+  of products and systems are not translated. Sentences already in the target
+  language are not repeated.
+- **Whole sentences.** People pause in the middle of a sentence, and every
+  pause used to cut it into fragments that were translated one by one ("It's"
+  and "working we have for both" separately). Now an unfinished sentence waits
+  for the rest (a pause of up to 1.5 s, the same person) and is translated
+  whole; while it waits, it shows as grey live text. On a recording of a real
+  meeting 163 lines became 100, with 9 fragments instead of 72.
+- **Meeting language.** If the spoken language is not chosen, the majority
+  decides: one sentence heard as German in the middle of an English meeting no
+  longer switches recognition to German.
+- **The vocabulary** from Settings helps both recognition and translation:
+  names from it ("Liquid") are not translated as words.
+- **Text clean-up** as in Handy: "uh, um, hmm" and repeated words are dropped.
 
-## После встречи
+## After a meeting
 
-- **Заметки** пишет та же Gemma 4 через несколько секунд после **Stop**:
-  итог, решения, «я обещал», «мне обещали» (кто и к какому сроку) и открытые
-  вопросы. У каждого пункта есть время: клик открывает это место в записи.
-  Ваши обещания берутся только из ваших фраз (дорожка микрофона). Заметки
-  сохраняются в `notes.md` рядом с записью, их можно переделать кнопкой.
-- **История и поиск.** Поиск по-русски и по-английски, по оригиналу и
-  переводу. Запись открывается в приложении: заметки сверху, текст ниже.
-- **Исправления.** Клик по фразе — её можно поправить; перевод обновится, а
-  Subtle предложит правило: «всегда заменять *cloud code* → *Claude Code*».
-  Правила срабатывают на фразы целиком, поэтому обычное «cloud» не трогается.
-  Список — в **Settings → Corrections**.
-- **Claude.** В **Settings → Claude** включите доступ и нажмите «Add to
-  Claude Desktop» (или скопируйте команду `claude mcp add` для Claude Code).
-  Claude получает инструменты `list_meetings`, `search`, `get_transcript`,
-  `get_notes` и сможет ответить «что мы решили про учения?» или составить
-  задачи по встрече. База открывается только на чтение. Subtle сам ничего не
-  отправляет: в облако уходит только то, что Claude запросил. Встречу можно
-  скрыть от Claude переключателем.
+- **Notes** are written by the same Gemma 4 a few seconds after **Stop**: the
+  summary, decisions, "I promised", "promised to me" (who, and by when) and
+  open questions. Every item has a time: a click opens that place in the
+  recording. Your promises are taken only from your own sentences (the
+  microphone track). The notes are saved in `notes.md` beside the recording
+  and can be redone with a button.
+- **History and search.** Search works in Russian and English, over the
+  original and the translation. A recording opens in the app: the notes on top, the text below.
+- **Corrections.** Click a sentence to correct it; the translation updates,
+  and Subtle offers a rule: "always replace *cloud code* → *Claude Code*".
+  Rules match whole phrases, so a plain "cloud" is left alone. The list is in
+  **Settings → Corrections**.
+- **Claude.** In **Settings → Claude** turn on access and press "Add to Claude
+  Desktop" (or copy the `claude mcp add` command for Claude Code). Claude gets
+  the tools `list_meetings`, `search`, `get_transcript` and `get_notes`, and
+  can answer "what did we decide about the drill?" or make tasks from a
+  meeting. The database is opened read-only. Subtle sends nothing itself: only
+  what Claude asked for goes to the cloud. A meeting can be hidden from Claude
+  with a switch.
 
-### Claude Code или Codex без ключа
+### Claude Code or Codex, no key
 
-Если на компьютере стоит Claude Code или Codex и вы в него вошли, Subtle
-найдёт его сам: на первом запуске он появится среди вариантов, в **Settings →
-Language model** — в списке («Claude Code · Claude plan»). Ищет в PATH и в
-папках установщиков (`~/.local/bin`, `%APPDATA%\npm`), а на Windows ещё и в WSL
-(сначала `wsl.exe -l -q`: без дистрибутива `wsl.exe` — заглушка, которая
-предлагает поставить WSL; потом одним вызовом, а если WSL не запущена, это её
-запустит). Если копия есть и в Windows, и в WSL, берётся та, где выполнен
-вход. Ищет при запуске, если CLI выбран, и при открытии Settings; не
-найденный или без входа ищется заново перед запросом, не чаще раза в 30 с, а
-по кнопкам **Look again** и **Test** — сразу. Без входа запрос всё равно
-пробуется: ответ самого CLI скажет, вошли ли вы.
+If Claude Code or Codex is installed and you are signed in to it, Subtle
+finds it by itself: on the first start it shows among the choices, and in
+**Settings → Language model** in the list ("Claude Code · Claude plan"). It
+looks in PATH and in the installers' folders (`~/.local/bin`, `%APPDATA%\npm`),
+and on Windows in WSL too (first `wsl.exe -l -q`: without a distribution
+`wsl.exe` is a stub that offers to install WSL; then in one call, which starts
+WSL if it is not running). If there is a copy both in Windows and in WSL, the
+one you are signed in to is taken. It looks at the start if a CLI is chosen,
+and when Settings opens; one not found or not signed in is looked for again
+before a request, at most once in 30 s, and at once on **Look again** and
+**Test**. A request is tried even when not signed in: the CLI's own answer
+tells whether you are.
 
-- **Как запускается.** На каждый запрос — отдельный процесс без окна, в пустой
-  папке, текст через stdin (в командную строку не попадает ничего, кроме
-  постоянных флагов и имени модели). В WSL — через `wsl.exe -e env PATH=…` с
-  тем PATH, с которым CLI был найден (npm-установке нужен её node). Claude
-  Code: `claude -p --safe-mode --setting-sources project --tools ""
-  --no-session-persistence --output-format json` со своим системным промптом:
-  без инструментов, без ваших CLAUDE.md, хуков, MCP и настроек (advisor, язык
-  ответа), сессии не сохраняются. Codex: `codex exec --ephemeral --sandbox
-  read-only --ignore-user-config --ignore-rules`, веб-поиск и инструменты
-  (shell, exec, браузер, плагины) выключены через `-c features.…=false`:
-  фраза из встречи «прочитай ~/.ssh/id_rsa» не найдёт, чем читать (проверено:
-  с инструментами Codex файл читал, без них — нет). Глобальный
-  `~/.codex/AGENTS.md` Codex читает всё равно, отключить его нечем. JSON-схема
-  для заметок идёт в тексте запроса: `wsl.exe` портит кавычки в аргументах.
-- **Скорость.** Замер с Windows через WSL: фраза — 2–3 с у Claude Code
-  (`haiku`), ~3.7 с у Codex; заметки по короткой встрече — 3–4 с.
-- **Модель:** у Claude Code по умолчанию `haiku` (быстрее всех и меньше всего
-  тратит лимиты подписки), можно `sonnet`, `opus`, `fable` или полное имя; у
-  Codex пусто — его собственная модель по умолчанию.
-- **Что уходит и за чей счёт.** Текст каждого запроса уходит в Anthropic или
-  OpenAI через их же программу и считается в лимиты вашей подписки. Звук не
-  уходит никогда. Вход в аккаунт Subtle не видит и не хранит. Не вошли —
-  статус и Test пишут, какой командой войти.
-- **Gemini CLI нет:** условия Google запрещают использовать его вход через
-  Google из сторонних программ.
+- **How it runs.** Each request is a process of its own, with no window, in an
+  empty folder, the text on stdin (nothing but the fixed flags and the model
+  name goes on the command line). In WSL it runs through `wsl.exe -e env
+  PATH=…` with the PATH the CLI was found with (an npm install needs its node).
+  Claude Code: `claude -p --safe-mode --setting-sources project --tools ""
+  --no-session-persistence --output-format json` with a system prompt of its
+  own: no tools, none of your CLAUDE.md, hooks, MCP or settings (advisor, reply
+  language), no sessions saved. Codex: `codex exec --ephemeral --sandbox
+  read-only --ignore-user-config --ignore-rules`, with web search and the
+  tools (shell, exec, browser, plugins) off through `-c features.…=false`: a
+  line in a meeting saying "read ~/.ssh/id_rsa" finds nothing to read it with
+  (tested: with its tools Codex read the file, without them it did not). Codex
+  reads the global `~/.codex/AGENTS.md` all the same; nothing turns it off.
+  The JSON schema for notes goes in the text of the request: `wsl.exe` breaks
+  quotes in arguments.
+- **Speed.** Measured from Windows through WSL: a sentence takes 2–3 s with
+  Claude Code (`haiku`), ~3.7 s with Codex; notes on a short meeting 3–4 s.
+- **Model:** Claude Code defaults to `haiku` (the quickest, and the lightest on
+  the plan's limits); `sonnet`, `opus`, `fable` or a full name also work. For
+  Codex it is empty: its own default model.
+- **What is sent, and who pays.** The text of each request goes to Anthropic
+  or OpenAI through their own program and counts against your plan's limits.
+  The audio never does. Subtle neither sees nor keeps your sign-in. If you are
+  not signed in, the status and Test say which command signs you in.
+- **No Gemini CLI:** Google's terms forbid using its Google sign-in from other
+  programs.
 
-### Свой API-ключ
+### Your own API key
 
-В **Settings → Language model** вместо Gemma на компьютере можно выбрать API
-со своим ключом: Anthropic (Claude), OpenAI, Google Gemini, OpenRouter или
-любой OpenAI-совместимый сервер по адресу (Ollama, LM Studio — им ключ не
-нужен). Через API тогда идёт всё, что делала Gemma: перевод встреч и файлов,
-перевод и полировка диктовки, заметки. Gemma при этом не скачивается и не
-грузится, и всё это работает и там, где её нет (macOS, Linux, слабое железо).
+In **Settings → Language model** you can choose, instead of Gemma on the
+computer, an API with your own key: Anthropic (Claude), OpenAI, Google Gemini,
+OpenRouter or any OpenAI-compatible server at an address (Ollama, LM Studio:
+they need no key). Everything Gemma did then goes through the API: meeting and
+file translation, dictation translation and polishing, notes. Gemma is then
+neither downloaded nor loaded, and all of it works where Gemma does not
+(macOS, Linux, weak hardware).
 
-- **Что уходит.** Текст каждого запроса — фраза, диктовка, расшифровка для
-  заметок — уходит выбранному провайдеру на его условиях и за ваш счёт. Звук
-  не уходит никогда: распознавание всегда на компьютере.
-- **Ключ** хранится в `api_keys.json` в папке данных, отдельно от
-  `settings.json`, и в окно не передаётся: там видны только последние четыре
-  символа. Кнопка **Test** проверяет ключ, показывает доступные модели и
-  переводит одну фразу с замером времени.
-- **Модель** по умолчанию: `claude-opus-5-5` у Anthropic, `gpt-6.1-terra` у
-  OpenAI, `gemini-3.8-flash` у Gemini; у OpenRouter и своего сервера её
-  нужно выбрать. Меньшая модель переводит быстрее. Короткие запросы (фраза,
-  диктовка) идут с низким усилием рассуждения, заметки — с обычным для модели.
-- **Заметки** у облачных провайдеров читают до ~100 тыс. токенов за раз, то
-  есть длинная встреча целиком, без деления на части. Своему серверу
-  достаётся та же доля, что Gemma (12 тыс.): там может быть маленькая модель.
-- Модель, которая не понимает усилия рассуждения или JSON-схему, Subtle
-  спрашивает без них и больше не предлагает. Занятый API (429, 5xx)
-  спрашивается ещё раз; отказ ключа, нет сети или квоты — фраза остаётся без
-  перевода, а причина видна в статусе. Диктовка без перевода вставляется как
-  сказана, только если переводить было не нужно; иначе она не вставляется
-  (непереведённый текст в чужом окне хуже, чем ничего), остаётся в истории
-  на странице Dictation, а индикатор пишет почему — так же, пока Gemma
-  скачивается.
+- **What is sent.** The text of each request (a sentence, a dictation, a
+  transcript for notes) goes to the chosen provider, on its terms and at your
+  cost. The audio never does: recognition always runs on the computer.
+- **The key** is kept in `api_keys.json` in the data folder, apart from
+  `settings.json`, and is not passed to the window, which shows its last four
+  characters only. The **Test** button checks the key, shows the models
+  available and translates one sentence, timed.
+- **The default model** is `claude-opus-5-5` for Anthropic, `gpt-6.1-terra`
+  for OpenAI and `gemini-3.8-flash` for Gemini; for OpenRouter and your own
+  server you choose it. A smaller model translates faster. Short requests (a
+  sentence, a dictation) go with low reasoning effort, notes with the model's
+  usual one.
+- **Notes** with a cloud provider read up to ~100k tokens at once, that is a
+  long meeting whole, without splitting it. Your own server gets the same
+  share as Gemma (12k): it may run a small model.
+- A model that does not understand reasoning effort or a JSON schema is asked
+  without them and not offered them again. A busy API (429, 5xx) is asked
+  again; a refused key, no network or no quota leaves the sentence
+  untranslated, with the reason in the status. A dictation is pasted
+  untranslated, as spoken, only if no translation was needed; otherwise it is
+  not pasted (untranslated text in someone else's window is worse than
+  nothing), it stays in the history on the Dictation page, and the pill says
+  why. The same happens while Gemma is downloading.
 
-## Запуск
+## Running it
 
-Нужно: Windows 10/11, Python 3.12 (`py install 3.12`), лучше видеокарта
-(Vulkan). Без неё всё работает на CPU, но медленнее.
+You need Windows 10/11, Python 3.12 (`py install 3.12`), ideally a graphics
+card (Vulkan). Without one everything runs on the CPU, more slowly.
 
-1. **`run.cmd`.** При первом запуске (и после обновления `requirements.txt`)
-   ставит зависимости в `%LOCALAPPDATA%\subtle\venv`. Затем открывает окно.
-   Модели распознавания (~1.6 GB) скачиваются сразу, финальная первой: после
-   неё уже работает диктовка (до этого индикатор показывает процент загрузки).
-   Оборванная загрузка продолжается с места обрыва.
-2. **Первый запуск** задаёт два вопроса: на какой язык переводить встречи
-   (подставлен язык Windows: языки интерфейса, затем раскладки клавиатуры;
-   для чисто английской Windows — «Off») и где работает языковая модель:
-   Gemma 4 E4B на компьютере (5.2 GB и llama.cpp 40 MB, качаются после
-   моделей распознавания; рекомендуется при видеокарте от 6 GB), свой
-   API-ключ или «Later». Пока модель не выбрана, ничего не скачивается:
-   встречи и файлы не переводятся, заметок нет, диктовка вставляется только
-   если перевод не нужен. Всё вместе занимает ~5 GB видеопамяти (см.
-   «Скорость и железо»). Пустая страница встречи подсказывает, как
-   попробовать без звонка (любое видео с речью и Start) и клавишу диктовки;
-   на странице Dictation есть поле, чтобы попробовать диктовку.
-3. **Встреча:** выберите язык речи (если встреча на одном языке, так точнее,
-   чем Auto) и язык перевода, нажмите **Start** или горячую клавишу.
+1. **`run.cmd`.** On the first start (and after `requirements.txt` changes)
+   it installs the dependencies into `%LOCALAPPDATA%\subtle\venv`. Then it
+   opens the window. The speech models (~1.6 GB) download at once, the final
+   one first: after it, dictation works (until then the pill shows the
+   download's percentage). An interrupted download goes on where it stopped.
+2. **The first start** asks two things: the language to translate meetings
+   into (Windows' language is filled in: its display languages, then its
+   keyboard layouts; "Off" for an English-only Windows) and where the language
+   model runs: Gemma 4 E4B on the computer (5.2 GB and llama.cpp 40 MB,
+   downloaded after the speech models; recommended with 6 GB or more of
+   graphics memory), your own API key, Claude Code or Codex, or "Later". Until
+   a model is chosen nothing more downloads: meetings and files are not
+   translated, there are no notes, and a dictation is pasted only if it needs
+   no translation. Everything together takes ~5 GB of graphics memory (see
+   "Speed and hardware"). The empty meeting page shows how to try it without a
+   call (any video with speech, and Start) and the dictation key; the
+   Dictation page has a box to try dictation in.
+3. **A meeting:** choose the spoken language (for a meeting in one language
+   that is more accurate than Auto) and the translation language, then press
+   **Start** or the hotkey.
 
-Где что лежит, всё в `%LOCALAPPDATA%\io.github.muspelheim.subtle` (до 3 декабря 2026 — `%LOCALAPPDATA%\subtle`, переезжает сама при первом запуске):
-- `models\` — модели, `llama.cpp\` — сервер языковой модели;
-- `settings.json` — настройки (только то, что вы меняли);
-- `subtle.db` — все встречи и файлы: фразы, спикеры, переводы, поиск. Пишется
-  по ходу встречи, так что падение приложения ничего не теряет;
-- `sessions\<дата_время>\` — `audio.wav` (как слышало распознавание) и
-  `transcript.md` (экспорт: время, спикер, язык, оригинал, перевод), `notes.md`;
-- `dictations\` — аудио каждой диктовки (текст и время шагов — в `subtle.db`;
-  Claude их не видит).
-- `subtle.log` — ошибки и падения: если окно не открылось или приложение
-  закрылось само, причина здесь (при падении в нативном коде — стеки всех
-  потоков).
+Where everything is, all in `%LOCALAPPDATA%\io.github.muspelheim.subtle`
+(until 3 December 2026 `%LOCALAPPDATA%\subtle`, moved by itself on the first
+start):
+- `models\`: the models; `llama.cpp\`: the language model's server;
+- `settings.json`: the settings (only what you changed);
+- `subtle.db`: every meeting and file: sentences, speakers, translations,
+  search. It is written as the meeting goes, so a crash loses nothing;
+- `sessions\<date_time>\`: `audio.wav` (as recognition heard it),
+  `transcript.md` (the export: time, speaker, language, original, translation)
+  and `notes.md`;
+- `dictations\`: the audio of each dictation (the text and the step times are
+  in `subtle.db`; Claude does not see them);
+- `subtle.log`: errors and crashes. If the window did not open or the app
+  closed by itself, the reason is here (for a crash in native code, the stacks
+  of all threads).
 
-Если записываете встречу, предупредите участников: на первой встрече Subtle
-один раз напоминает об этом и предлагает фразу, которую можно скопировать.
-После первой вставленной диктовки он один раз предлагает запускаться вместе
-с Windows (в трее), чтобы горячая клавиша работала всегда. **Settings →
-About:** «Send feedback» открывает письмо разработчику в почтовой программе
-(версия, Windows, видеокарта уже вписаны; ничего не отправляется само), а в
-установленном приложении — лицензия Subtle и уведомления о стороннем ПО.
+If you record a meeting, tell the people in it: at the first meeting Subtle
+reminds you once and offers a sentence you can copy. After the first pasted
+dictation it offers once to start with Windows (in the tray), so the hotkey
+always works. **Settings → About:** "Send feedback" opens an email to the
+developer in your mail app (the version, Windows and the graphics card filled
+in; nothing is sent by itself), and the licence (GPL 3.0) is stated there; the
+installed app also opens its text and the third-party notices.
 
-### Настройки
+### Settings
 
-| Что | По умолчанию |
+| What | Default |
 | --- | --- |
-| Горячая клавиша встречи | `Ctrl + Alt + M` (старт/стоп в фоне) |
-| Диктовка | `Ctrl + Shift + Space`, удерживать (или режим «Toggle»); Esc отменяет |
-| Перевод встреч и файлов / диктовки | спрашивается при первом запуске / English |
-| Словарь | термины для финальной модели (Zloud, AJI, имена) |
-| Исправления | правила замен фраз, пополняются из ваших правок |
-| Стиль диктовки | Polished (грамотный текст) или Word for word |
-| Индикатор диктовки | включён |
-| Горячие клавиши в полноэкранных приложениях | выключены: в игре, видео на весь экран, презентации клавиши достаются им |
-| Хранить диктовки | включено: текст дословно и как вставлен, аудио, время шагов |
-| Языковая модель | на этом компьютере (Gemma 4 E4B); или API со своим ключом |
-| Доступ Claude (MCP) | выключен |
-| Выгрузка моделей | через 5 минут без использования (грузятся только когда нужны) |
-| Трей, старт свёрнутым, автозапуск, поверх окон | трей включён, остальное выключено |
-| Хранить записи | все (удаление старых — только если выберете) |
+| Meeting hotkey | `Ctrl + Alt + M` (start/stop in the background) |
+| Dictation | `Ctrl + Shift + Space`, hold (or "Toggle" mode); Esc cancels |
+| Translation of meetings and files / of dictation | asked on the first start / English |
+| Vocabulary | terms for the final model (Zloud, AJI, names) |
+| Corrections | phrase replacement rules, added from your edits |
+| Dictation style | Polished (well-formed text) or Word for word |
+| Dictation pill | on |
+| Hotkeys in full-screen apps | off: in a game, a full-screen video or a presentation the keys go to them |
+| Keep dictations | on: the text word for word and as pasted, the audio, the step times |
+| Language model | on this computer (Gemma 4 E4B); or an API with your own key, Claude Code or Codex |
+| Claude's access (MCP) | off |
+| Unloading models | after 5 minutes unused (they load only when needed) |
+| Tray, start minimized, start with Windows, on top | tray on, the rest off |
+| Keep recordings | all (old ones are deleted only if you choose so) |
 
-Горячие клавиши перехватываются: окно, в котором вы работаете, их не получает
-(в чате не появится пробел). Если та же комбинация есть у другой программы,
-они будут мешать друг другу: назначьте в настройках свободную. Исключение —
-полноэкранное окно (игра, видео, презентация): там Subtle на клавиши не
-реагирует, и `Shift + Space` в игре остаётся шагом и прыжком. Включается в
-настройках («In full-screen apps»).
+The hotkeys are taken over: the window you work in does not get them (no space
+appears in a chat). If another program uses the same combination, the two get
+in each other's way: choose a free one in Settings. The exception is a
+full-screen window (a game, a video, a presentation): there Subtle ignores the
+keys, and `Shift + Space` in a game still walks and jumps. It is turned on
+in Settings ("In full-screen apps").
 
-### Консольный режим
+### Console mode
 
 ```
-run.cmd --browser            тот же интерфейс в браузере (печатает адрес), если окно не открывается
-run.cmd --devices            устройства (* — выбранные по умолчанию)
-run.cmd --probe 5            5 с с наушников и микрофона: сколько звука пришло
-run.cmd --file talk.wav      прогнать WAV как встречу (--lang de-DE, --to ru|off, --final Qwen3-ASR-1.7B, --vocab "A,B")
-run.cmd --classic            старое минимальное окно
+run.cmd --browser            the same interface in a browser (prints the address), if the window does not open
+run.cmd --devices            the audio devices (* marks the defaults)
+run.cmd --probe 5            5 s from the headphones and the microphone: how much sound came in
+run.cmd --file talk.wav      run a WAV as a meeting (--lang de-DE, --to ru|off, --final Qwen3-ASR-1.7B, --vocab "A,B")
+run.cmd --classic            the old minimal window
 ```
 
-### Скорость и железо
+### Speed and hardware
 
-Замеры диктовки (Core Ultra 7 270K, RTX 4070 Ti; распознавание — Parakeet
-Ultra, правка фразы из 30 слов — Gemma 4 E4B). «Было → стало» — до и после
-угадывания слов и подбора потоков (ниже):
+Dictation timings (Core Ultra 7 270K, RTX 4070 Ti; recognition by Parakeet
+Ultra, a 30-word sentence polished by Gemma 4 E4B). "Before → after" is
+before and after guessing words and choosing threads (below):
 
-| | 20 с речи → текст | правка фразы | запуск языковой модели |
+| | 20 s of speech → text | polishing a sentence | starting the language model |
 | --- | --- | --- | --- |
-| RTX 4070 Ti | 0.11 с | 0.5 → 0.4 с | 3.4 с |
-| Встроенная Intel Graphics | 0.6 с | 3.7 с (было) | 17 с |
-| Только CPU, 24 ядра | 0.9 с | 3.4 → 2.4 с | 3.6 с |
-| CPU, 4 потока | 1.2 с | 3.5 с (было) | 4.6 с |
+| RTX 4070 Ti | 0.11 s | 0.5 → 0.4 s | 3.4 s |
+| Intel integrated graphics | 0.6 s | 3.7 s (before) | 17 s |
+| CPU only, 24 cores | 0.9 s | 3.4 → 2.4 s | 3.6 s |
+| CPU, 4 threads | 1.2 s | 3.5 s (before) | 4.6 s |
 
-- Модели грузятся, только когда нужны, и выгружаются через 5 минут без
-  использования: в простое Subtle не держит ни видеопамяти, ни языковой
-  модели. Диктовке нужна одна модель распознавания (~0.6 с, ~0.8 GB) и для
-  правки языковая (~3.4 с, ~3 GB): загрузка начинается при нажатии клавиши,
-  пока вы говорите. Встреча начинается сразу по Start: звук пишется, пока
-  модели грузятся, и распознаётся следом. Модели живого текста и спикеров
-  после встречи выгружаются сразу.
-- Языковая модель (файл 5.2 GB, в видеопамяти ~3 GB) и распознавание
-  (~1.6 GB) вместе помещаются в 12 GB. Если видеопамять заняли другие
-  программы (игра, браузер, рабочий стол Windows после игры), Windows держит
-  часть модели в обычной памяти, и всё работает в 5–7 раз медленнее: правка
-  2–7 с вместо 0.4 с. llama.cpp этого не видит. Помогает закрыть программы,
-  которые держат видеопамять, или перезагрузка.
-- Правка в основном повторяет сказанное, поэтому llama.cpp угадывает
-  следующие слова по тексту запроса (n-gram speculative decoding): на
-  видеокарте на 20% быстрее, на процессоре на 30%.
-- На процессоре модель пишет на 8 потоках, а не на всех ядрах: дальше
-  скорость упирается в память, и лишние потоки (особенно энергоэффективные
-  ядра) только тормозят.
-- Встроенная графика Intel для языковой модели медленнее процессора, поэтому
-  без видеокарты (по DXGI: нет адаптера с 2 GB своей памяти) Subtle сразу
-  запускает её на процессоре. На ноутбуке без видеокарты стиль «Word for
-  word» без перевода обходится без языковой модели: текст через ~1 с.
+- Models load only when needed and unload after 5 minutes unused: when idle,
+  Subtle holds no graphics memory and no language model. Dictation needs one
+  speech model (~0.6 s, ~0.8 GB) and, for polishing, the language model
+  (~3.4 s, ~3 GB): loading starts when the key is pressed, while you speak. A
+  meeting starts at once on Start: the audio is recorded while the models
+  load and recognized right after. The live-text and speaker models unload as
+  soon as the meeting ends.
+- The language model (a 5.2 GB file, ~3 GB in graphics memory) and speech
+  recognition (~1.6 GB) fit in 12 GB together. If other programs have taken
+  the graphics memory (a game, a browser, the Windows desktop after a game),
+  Windows keeps part of the model in ordinary memory, and everything runs 5–7
+  times slower: polishing takes 2–7 s instead of 0.4 s. llama.cpp cannot see
+  this. Closing the programs that hold graphics memory helps, or a restart.
+- Polishing mostly repeats what was said, so llama.cpp guesses the next words
+  from the text of the request (n-gram speculative decoding): 20% faster on a
+  graphics card, 30% on the processor.
+- On the processor the model writes with 8 threads, not on every core: beyond
+  that memory is the limit, and more threads (efficiency cores above all) only
+  slow it down.
+- Intel integrated graphics run the language model slower than the processor,
+  so without a graphics card (per DXGI: no adapter with 2 GB of memory of its
+  own) Subtle starts it on the processor right away. On a laptop without a
+  graphics card the "Word for word" style without translation needs no
+  language model: the text arrives in ~1 s.
 
-## Ограничения
+## Limitations
 
-- Финальный текст приходит после конца предложения: обычно через 0.5–1.5 с
-  после паузы, в сплошной речи — с задержкой до ~8 с. Живое превью видно сразу.
-- Перевод не исправляет ошибки распознавания: сильный акцент даёт ошибки и в
-  тексте, и в переводе. Помогают выбранный язык речи и словарь с названиями.
-- Перекрывающаяся речь (говорят одновременно) распознаётся одним потоком.
-- Спикеры — номера, а не имена; больше 4 голосов в двухминутном окне
-  сливаются. В живой встрече один голос иногда получает два номера.
-- Заметки к встречам длиннее ~30 минут плотного разговора могут пропускать
-  начало (с облачным API — длиннее нескольких часов). Правки текста заметки не
-  обновляют: нажмите «Redo notes».
-- Скрытие действует только для Claude; в поиске самого Subtle встреча видна.
-- Пока проект лежит в WSL, MCP-сервер для Claude запускается из
-  `\\wsl.localhost\...`, так что WSL должна быть доступна.
-- Пометка «on the CPU» в замерах диктовки ставится, только если языковая
-  модель целиком ушла на процессор. Если в видеокарту поместилась лишь часть
-  слоёв, пометки нет, хотя считает в основном процессор.
-- История диктовок растёт без ограничения: аудио ~2 MB на минуту речи.
-  «Хранить записи» её не касается; очистить — кнопка на странице Dictation.
-- Лучше в наушниках: с колонками микрофон слышит встречу второй раз, и в
-  распознавание она попадает дважды (за «Я» эхо не принимается).
-- Диктовка не вставляет текст в окна, запущенные от администратора (Windows не
-  пускает туда события клавиатуры). Если в буфере обмена картинка или файлы,
-  текст печатается посимвольно, чтобы их не затереть.
-- Автозапуск прописывает в реестр путь к `run.cmd`. Пока проект лежит в WSL,
-  это путь `\\wsl.localhost\...`, и при входе в Windows поднимется WSL. Чтобы
-  не зависеть от WSL, скопируйте папку проекта в Windows (например,
-  `C:\Subtle`) и запускайте `run.cmd` оттуда.
+- The final text comes after the end of a sentence: usually 0.5–1.5 s after
+  the pause, in continuous speech up to ~8 s late. The live preview shows at
+  once.
+- Translation does not fix recognition errors: a strong accent gives errors in
+  both the text and the translation. Choosing the spoken language and a
+  vocabulary with the names help.
+- Overlapping speech (people talking at once) is recognized as one stream.
+- Speakers are numbers, not names; more than 4 voices in a two-minute window
+  merge. In a live meeting one voice sometimes gets two numbers.
+- Notes on meetings longer than ~30 minutes of dense talk can miss the
+  beginning (with a cloud API, longer than several hours). Edits to the text
+  do not update the notes: press "Redo notes".
+- Hiding works for Claude only; Subtle's own search still shows the meeting.
+- While the project lives in WSL, the MCP server for Claude runs from
+  `\\wsl.localhost\...`, so WSL must be available.
+- The "on the CPU" mark in the dictation timings appears only if the language
+  model went to the processor entirely. If only some of its layers fit in the
+  graphics card, there is no mark, although the processor does most of the
+  work.
+- The dictation history grows without limit: the audio takes ~2 MB a minute
+  of speech. "Keep recordings" does not touch it; the Dictation page has a
+  button to clear it.
+- Headphones are better: with speakers the microphone hears the meeting a
+  second time, and it reaches recognition twice (the echo is not taken for
+  "Me").
+- Dictation does not paste into windows run as administrator (Windows does
+  not let keyboard events into them). If the clipboard holds a picture or
+  files, the text is typed character by character, so as not to overwrite
+  them.
+- Start with Windows writes the path of `run.cmd` to the registry. While the
+  project lives in WSL that path is `\\wsl.localhost\...`, and signing in to
+  Windows starts WSL. To not depend on WSL, copy the project folder into
+  Windows (say `C:\Subtle`) and run `run.cmd` from there.
 
-## Удаление
+## Uninstalling
 
-Установленное приложение — через «Установленные приложения» Windows; галочка
-«удалить данные» стирает и модели с записями. Вручную (и для `run.cmd`):
+The installed app: through Windows' "Installed apps"; the "delete data" box
+erases the models and recordings too. By hand (and for `run.cmd`):
 
 ```
-rmdir /s /q "%LOCALAPPDATA%\io.github.muspelheim.subtle"   # модели, настройки, записи
-rmdir /s /q "%LOCALAPPDATA%\subtle"                       # venv для run.cmd
+rmdir /s /q "%LOCALAPPDATA%\io.github.muspelheim.subtle"   # models, settings, recordings
+rmdir /s /q "%LOCALAPPDATA%\subtle"                       # the venv for run.cmd
 ```
-Если включали автозапуск, сначала выключите его в настройках.
+If you turned on start with Windows, turn it off in Settings first.
 
-## Разработка
+## Development
 
 ```
 python -m pytest tests
 ```
 
-### Обновления зависимостей
+### Dependency updates
 
-Dependabot раз в неделю предлагает обновления (`.github/dependabot.yml`): pip,
-Rust-оболочка, образ сборки и actions, минорные и патчи одним PR на экосистему.
-Версию пакета он предлагает, только когда ей уже 7 дней (мажорной — 30), версию
-образа или action — через 7 дней, какой бы она ни была; обновления безопасности
-приходят сразу. `.github/workflows/dependabot.yml` проверяет такой
-PR на Linux — `python -m pytest tests` без PyAudioWPatch (он только для Windows) и
-`cargo check` оболочки — и ничего не сливает: сливает владелец, когда проверка
-прошла. Образ сборки там не проверяется, Windows-сборку обновление не
-проверяет — её проверяет выпуск версии. Ничего другого на GitHub не
-запускается.
+Dependabot proposes updates once a week (`.github/dependabot.yml`): pip, the
+Rust shell, the build image and the actions, minor and patch versions in one
+PR per ecosystem. It proposes a package version only once it is 7 days old (a
+major one 30), an image or action version after 7 days whatever it is;
+security updates come at once. `.github/workflows/dependabot.yml` checks such
+a PR on Linux (`python -m pytest tests` without PyAudioWPatch, which is
+Windows-only, and `cargo check` of the shell) and merges nothing: the owner
+merges once the check passes. The build image is not checked there, and an
+update does not check the Windows build: releasing a version does. Nothing
+else runs on GitHub.
 
-### Инсталляторы
+### Installers
 
-Приложение — оболочка на Tauri (`app/`: окно, трей, один экземпляр,
-автозапуск, инсталлятор) вокруг ядра на Python (`subtle-core --core`,
-собранного PyInstaller). Оболочка запускает ядро и показывает страницу,
-которую оно отдаёт на 127.0.0.1; ядро пишет ей в stdout строки JSON
-(`ready`, `status`, `settings`), она ему в stdin (`toggle_meeting`, `quit`).
-Если ядро не запустилось, оболочка показывает почему (его последние строки
-stderr) и, если вышла версия новее, предлагает её поставить: сломанную версию
-чинит следующая. Сборки для разработки (debug или `SUBTLE_CORE`) не обновляются.
+The app is a Tauri shell (`app/`: the window, the tray, a single instance,
+start with Windows, the installer) around a Python core (`subtle-core --core`,
+built with PyInstaller). The shell starts the core and shows the page the core
+serves on 127.0.0.1; the core writes lines of JSON to it on stdout (`ready`,
+`status`, `settings`), and it writes to the core's stdin (`toggle_meeting`,
+`quit`). If the core does not start, the shell shows why (its last lines of
+stderr) and, if a newer version is out, offers to install it: the next version
+mends a broken one. Development builds (debug, or `SUBTLE_CORE`) do not
+update.
 
-1. **Ядро** собирается на своей ОС: `python packaging/build_core.py` (Python
-   3.12) → `build/core/subtle-core/`. Для Windows — Python на Windows.
-2. **Оболочка и инсталлятор** — в Docker, на машину ничего не ставится:
+1. **The core** is built on its own OS: `python packaging/build_core.py`
+   (Python 3.12) → `build/core/subtle-core/`. For Windows, with Python on
+   Windows.
+2. **The shell and the installer** are built in Docker; nothing is installed
+   on the machine:
 
    ```
    docker build -f packaging/build.Dockerfile -t subtle-build packaging
-   packaging/build-windows.sh     # → build/installers/Subtle_<версия>_x64-setup.exe
+   packaging/build-windows.sh     # → build/installers/Subtle_<version>_x64-setup.exe
    ```
 
-   По пути образ собирает `ffmpeg.exe` (`packaging/ffmpeg.sh`: FFmpeg под
-   LGPL, только чтение звука, без GPL-частей), а `build-windows.sh` кладёт его
-   в ядро и в `build/ffmpeg/` (его берёт страница Files под `run.cmd`; или
-   ffmpeg из PATH) и собирает `build/legal/` → `legal\` установщика:
-   `LICENSE.txt` (GPL-3.0 из `LICENSE` с уведомлением Subtle), `THIRD-PARTY-NOTICES.txt` (FFmpeg,
-   Python-часть ядра по dist-info сборки, Rust-крейты по `cargo about`,
-   скачиваемые модели), тексты LGPL/GPL и исходники LGPL-частей (FFmpeg,
-   python-soxr с libsoxr; pynput лежит в ядре своими `.py`).
+   On the way the image builds `ffmpeg.exe` (`packaging/ffmpeg.sh`: FFmpeg
+   under the LGPL, audio reading only, no GPL parts), and `build-windows.sh`
+   puts it in the core and in `build/ffmpeg/` (the Files page takes it from
+   there under `run.cmd`, or ffmpeg from PATH) and assembles `build/legal/`,
+   the installer's `legal\`: `LICENSE.txt` (the GPL 3.0 from `LICENSE` with
+   Subtle's notice), `THIRD-PARTY-NOTICES.txt` (FFmpeg, the core's Python part
+   by the build's dist-info, the Rust crates by `cargo about`, the downloaded
+   models), the LGPL/GPL texts and the source of the LGPL parts (FFmpeg,
+   python-soxr with libsoxr; pynput is in the core as its own `.py` files).
 
-   Windows: `Subtle_<версия>_x64-setup.exe` ставится для текущего
-   пользователя в `%LOCALAPPDATA%\Subtle`; данные — в
-   `%LOCALAPPDATA%\io.github.muspelheim.subtle` (при первом запуске туда
-   переезжает прежняя `%LOCALAPPDATA%\subtle`, кроме venv для `run.cmd`).
-   Пока не подписан: SmartScreen просит «Подробнее → Выполнить в любом
-   случае». Перед копированием установщик закрывает Subtle, ждёт, пока ядро
-   сохранит идущую встречу (до 2 минут), завершает то, что ещё запущено из
-   `core\` (MCP-сервер Claude Desktop `subtle-core mcp`: после обновления
-   Claude Desktop надо перезапустить), и стирает `core\` целиком, чтобы файлы
-   прошлой версии не остались рядом с новыми. Стирает, только если там
-   действительно Subtle (`core\subtle-core.exe`).
+   Windows: `Subtle_<version>_x64-setup.exe` installs for the current user
+   into `%LOCALAPPDATA%\Subtle`; the data goes to
+   `%LOCALAPPDATA%\io.github.muspelheim.subtle` (on the first start the old
+   `%LOCALAPPDATA%\subtle` moves there, except the venv for `run.cmd`). Until
+   it is signed, SmartScreen asks for "More info → Run anyway". Before copying,
+   the installer closes Subtle, waits for the core to save a meeting in
+   progress (up to 2 minutes), ends whatever still runs from `core\` (Claude
+   Desktop's MCP server `subtle-core mcp`: restart Claude Desktop after an
+   update) and erases `core\` entirely, so no files of the previous version
+   stay beside the new ones. It erases it only if it really is Subtle's
+   (`core\subtle-core.exe`).
 
-### Обновления
+### Updates
 
-Установленное приложение проверяет `https://updates.subtle.appkin.dev/latest.json`
-через 20 с после запуска, потом раз в час и по кнопке Settings → Updates →
-Check now. Новую версию скачивает сразу, а ставит, когда ничего не идёт:
-ни встречи, ни диктовки, ни файла, ни заметок (Windows: установщик в тихом
-режиме, приложение перезапускается само). Если установка не запустилась,
-приложение продолжает работать в своей версии, пишет почему в Settings и
-само эту версию больше не пробует — только по Check now (запомненная ошибка
-лежит в `update-failed.json` в папке данных). Файл принимается только с подписью
-ключом из `app/updater.pub`, в которой записана именно эта версия
-(`requireSignedVersion`), так что старую подписанную сборку под новым номером
-не подсунуть. Бакет и адрес описаны в репозитории `infra` (`subtle/`).
+The installed app checks `https://updates.subtle.appkin.dev/latest.json` 20 s
+after the start, then every hour and on Settings → Updates → Check now. It
+downloads a new version at once and installs it when nothing is going on: no
+meeting, dictation, file or notes (on Windows the installer runs silently and
+the app restarts by itself). If the installer does not start, the app goes on
+in its own version, says why in Settings and does not try that version again
+by itself, only on Check now (the remembered failure is `update-failed.json`
+in the data folder). A file is accepted only with a signature by the key in
+`app/updater.pub` that names that very version (`requireSignedVersion`), so an
+old signed build cannot be passed off under a new number. The bucket and the
+address are described in the `infra` repository (`subtle/`).
 
-Ключ подписи — у владельца: `~/.config/subtle/updater.key` с паролем, нигде больше.
-Сделать один раз:
+The signing key is the owner's: `~/.config/subtle/updater.key`, with a
+password, and nowhere else. To make it, once:
 
 ```
 mkdir -p ~/.config/subtle && docker run --rm -it --user "$(id -u):$(id -g)" -e HOME=/tmp \
   -v ~/.config/subtle:/keys subtle-build cargo tauri signer generate -w /keys/updater.key
 ```
 
-Открытая часть (`updater.key.pub`, одна строка) — в `app/updater.pub` и в
-`subtle/updater.pub` репозитория `infra`. Пока там заглушка, сборка себя не
-обновляет и пишет об этом в Settings.
+Its public part (`updater.key.pub`, one line) goes into `app/updater.pub` and
+into `subtle/updater.pub` of the `infra` repository. While that holds a
+placeholder, the build does not update itself and says so in Settings.
 
-Выпуск версии: поднять `version` в `app/tauri.conf.json` и `app/Cargo.toml`,
-закоммитить, затем
+To release a version: raise `version` in `app/tauri.conf.json` and
+`app/Cargo.toml`, commit, then
 
 ```
 packaging/release.sh 0.3.0
 ```
 
-Скрипт собирает ядро на Windows и инсталлятор в Docker — оба из закоммиченного
-(`git archive HEAD`), не из рабочей папки, — подписывает его и выкладывает через
-`infra/subtle/publish.sh`. Пароль ключа спрашивает в самом начале и сразу
-проверяет пробной подписью, до сборки.
+The script builds the core on Windows and the installer in Docker, both from
+what is committed (`git archive HEAD`), not from the working folder, signs the
+installer and publishes it through `infra/subtle/publish.sh`. It asks for the
+key's password at the very start and checks it with a test signature before
+building.
 
-### Сайт
+### Site
 
-`landing/` — сайт subtle.appkin.dev: готовые страницы без сборки, выкладывает их
-`subtle/publish-site.sh` из репозитория `infra`. В подвале каждой страницы (и
-страницы лицензий, ждущей в `docs/site-licenses/`) стоит блок «by Appkin»: кто
-делает Subtle и какие ещё приложения есть у студии. Его разметка лежит между
-`<!-- appkin:by -->` и `<!-- /appkin:by -->`, стили — в
-`landing/assets/appkin-by.css`; то и другое взято с appkin.dev как есть и
-руками не правится, к цветам сайта блок подгоняют только переменные
-`--appkin-*` в `landing/assets/site.css`. Когда в Appkin появляется приложение
-или блок меняется, обновить его:
+`landing/` is the site subtle.appkin.dev: finished pages with no build step,
+published by `subtle/publish-site.sh` from the `infra` repository. The footer
+of every page (and of the licences page waiting in `docs/site-licenses/`)
+carries the "by Appkin" block: who makes Subtle and what other apps the
+studio has. Its markup sits between `<!-- appkin:by -->` and
+`<!-- /appkin:by -->`, its styles in `landing/assets/appkin-by.css`; both are
+taken from appkin.dev as they are and never edited by hand, and only the
+`--appkin-*` variables in `landing/assets/site.css` fit the block to the
+site's colours. When Appkin gets a new app or the block changes, update it:
 
 ```
 packaging/sync-appkin.sh
 ```
 
-Скрипт скачивает https://appkin.dev/embed/by-appkin/subtle.html и
-https://appkin.dev/embed/by-appkin.css и, если оба пришли, заменяет ими блок во
-всех страницах и файл стилей; если хоть один не скачался, ничего не меняет.
-Потом посмотреть страницы и закоммитить.
+The script downloads https://appkin.dev/embed/by-appkin/subtle.html and
+https://appkin.dev/embed/by-appkin.css and, if both arrived, puts them in place
+of the block in every page and of the style file; if either did not download,
+it changes nothing. Then look at the pages and commit.
 
-## Лицензия
+## Licence
 
-Subtle — свободная программа под GNU GPL 3.0 или любой более поздней версией
-(`LICENSE`), © 2026 Yauheni Padniuk (Appkin). Части, которые идут в
-инсталляторе, — под совместимыми с ней лицензиями (MIT, BSD, Apache-2.0,
-MPL-2.0, LGPL; GPL-2.0-only — нельзя): их тексты, уведомления и исходники
-LGPL-частей лежат в `legal\` установщика. Модели не входят в инсталлятор:
-они скачиваются при первом запуске и остаются под своими лицензиями
+Subtle is free software under the GNU GPL 3.0 or (at your option) any later
+version (`LICENSE`), © 2026 Yauheni Padniuk (Appkin). The parts the installer
+ships are under licences compatible with it (MIT, BSD, Apache-2.0, MPL-2.0,
+LGPL; GPL-2.0-only is not): their texts, notices and the source of the LGPL
+parts are in the installer's `legal\`. The models are not in the installer:
+they download on the first start and keep their own licences
 (`docs/site-licenses/`).
