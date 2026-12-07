@@ -85,7 +85,8 @@ audio ─► Silero VAD ─► speech chunks from pause to pause (≤ 8 s)
   longer switches recognition to German.
 - **The vocabulary** from Settings helps both recognition and translation:
   names from it ("Liquid") are not translated as words.
-- **Text clean-up** as in Handy: "uh, um, hmm" and repeated words are dropped.
+- **Text clean-up** as in Handy: "uh, um, hmm", their Russian counterparts and
+  repeated words are dropped.
 
 ## After a meeting
 
@@ -200,7 +201,7 @@ card (Vulkan). Without one everything runs on the CPU, more slowly.
    keyboard layouts; "Off" for an English-only Windows) and where the language
    model runs: Gemma 4 E4B on the computer (5.2 GB and llama.cpp 40 MB,
    downloaded after the speech models; recommended with 6 GB or more of
-   graphics memory), your own API key, Claude Code or Codex, or "Later". Until
+   graphics memory), your own API key, Claude Code or Codex if it finds one, or "Later". Until
    a model is chosen nothing more downloads: meetings and files are not
    translated, there are no notes, and a dictation is pasted only if it needs
    no translation. Everything together takes ~5 GB of graphics memory (see

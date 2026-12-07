@@ -87,6 +87,8 @@ class App:
         self.status.pack(side="left", fill="x", expand=True)
         self.tr_label = ttk.Label(foot, text="", font=self.f_small)
         self.tr_label.pack(side="right")
+        ttk.Label(foot, text="© 2026 Yauheni Padniuk · GNU GPL 3.0 or later, no warranty (gnu.org/licenses/gpl-3.0.html)",
+                  font=self.f_small, foreground=DIM).pack(side="right", padx=(0, 10))
         style.configure("Link.TButton", background=PANEL, foreground=DIM, borderwidth=0,
                         padding=(8, 0), font=self.f_small)
         style.map("Link.TButton", foreground=[("active", FG)], background=[("active", PANEL)])
