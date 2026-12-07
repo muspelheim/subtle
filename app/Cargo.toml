@@ -4,6 +4,7 @@ description = "Subtle's desktop app: the window, the tray and the installer arou
 version = "0.3.0"
 edition = "2021"
 publish = false
+license = "GPL-3.0-or-later"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

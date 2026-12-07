@@ -21,7 +21,16 @@ docker run --rm -v "$PWD":/src -v subtle-cargo:/usr/local/cargo/registry -v subt
     mkdir -p /src/build/ffmpeg && cp /opt/ffmpeg/ffmpeg.exe /src/build/ffmpeg/
     legal=/src/build/legal
     rm -rf "$legal" && mkdir -p "$legal/licenses" "$legal/sources"
-    cp /src/packaging/legal/LICENSE.txt "$legal/"
+    {
+      printf "%s\n" "Subtle, Copyright (C) 2026 Yauheni Padniuk (Appkin)" "" \
+        "Subtle is free software: you can redistribute it and/or modify it under the terms of" \
+        "the GNU General Public License as published by the Free Software Foundation, either" \
+        "version 3 of the License, or (at your option) any later version." "" \
+        "Subtle is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;" \
+        "without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR" \
+        "PURPOSE. See the GNU General Public License below for more details." "" ""
+      cat /src/LICENSE
+    } >"$legal/LICENSE.txt"
     cp /opt/ffmpeg/ffmpeg-*.tar.xz "/opt/sources/soxr-$SOXR.tar.gz" "$legal/sources/"
     tar -xJf /opt/ffmpeg/ffmpeg-*.tar.xz -C "$legal/licenses" --strip-components=1 --wildcards \
       "*/COPYING.LGPLv2.1" "*/COPYING.LGPLv3" "*/COPYING.GPLv3"
@@ -32,7 +41,7 @@ docker run --rm -v "$PWD":/src -v subtle-cargo:/usr/local/cargo/registry -v subt
       printf "%s\r\n" "SUBTLE: THIRD-PARTY NOTICES" "" \
         "Subtle is built on the open-source software below. Each part comes under its own" \
         "licence, whose text follows its entry or is in the licenses folder beside this file." \
-        "Subtle'"'"'s own licence is LICENSE.txt." "" \
+        "Subtle itself is under the GNU General Public License 3.0 or later: LICENSE.txt." "" \
         "The parts under the GNU Lesser General Public License, and their source as shipped:" \
         "  FFmpeg     core\\ffmpeg.exe; source: sources\\$ffmpeg_src" \
         "  libsoxr    in core\\_internal\\soxr (python-soxr); source: sources\\soxr-$SOXR.tar.gz" \

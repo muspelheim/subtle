@@ -380,8 +380,8 @@ const RENDER = {
       </div>` : ""}
       <h2>About</h2><div class="group">
         ${row("Feedback", "Opens an email to the developer in your mail app, with your version, Windows and graphics card filled in. Nothing is sent until you send it.", `<button class="btn small" data-action="feedback">Send feedback</button>`)}
-        ${S.legal ? row("Licences", "Subtle’s licence, and the open-source software and models it is built on.",
-          `<span class="llm-field"><button class="btn small" data-legal="LICENSE.txt">Subtle’s licence</button><button class="btn small" data-legal="THIRD-PARTY-NOTICES.txt">Third-party notices</button></span>`) : ""}
+        ${row("Licence", "Subtle is free software: you may use, share and change it under the GNU General Public License, version 3 or later. It comes with no warranty. © 2026 Yauheni Padniuk. The open-source software and models it is built on have licences of their own.",
+          S.legal ? `<span class="llm-field"><button class="btn small" data-legal="LICENSE.txt">GPL 3.0</button><button class="btn small" data-legal="THIRD-PARTY-NOTICES.txt">Third-party notices</button></span>` : "")}
       </div>
       <h2>History</h2><div class="group">
         ${row("Keep recordings", "Older recordings (meetings and files) beyond this are deleted after each new one.", select("keep_sessions", [[0, "All"], [5, "Last 5"], [10, "Last 10"], [20, "Last 20"], [50, "Last 50"]]))}

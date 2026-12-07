@@ -16,10 +16,10 @@
   "bundle": {
     "active": true,
     "publisher": "Appkin",
-    "copyright": "Copyright © 2026 Yauheni Padniuk (Appkin). All rights reserved.",
+    "copyright": "Copyright © 2026 Yauheni Padniuk (Appkin). Free software under the GNU GPL 3.0 or later.",
     "category": "Productivity",
     "shortDescription": "Live captions, translation, dictation and meeting notes, on your computer",
-    "longDescription": "Subtle transcribes and translates meetings as they happen, types what you dictate into any app, and writes notes after each call. Speech recognition and the language model run on this computer: nothing is sent anywhere.",
+    "longDescription": "Subtle transcribes and translates meetings as they happen, types what you dictate into any app, and writes notes after each call. Speech recognition runs on this computer, and so does the language model unless you choose your own API key, Claude Code or Codex. The audio never leaves it.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

@@ -42,7 +42,7 @@ Around them:
 - corrections that become rules ("cloud code" → "Claude Code");
 - read-only access for Claude over MCP.
 
-Business model: the base app is free and advanced features are sold as Pro. The language coach is Pro. No licence gate exists in the code yet.
+Business model: none. Subtle is free and open source under the GNU GPL 3.0 or later (`LICENSE`), with no paid tier (owner's decision, 2026-12-07).
 
 ## Positioning
 
@@ -115,13 +115,10 @@ Gemma 4 E4B in llama.cpp does translation, polishing and notes.
 **Hard constraints:**
 - no cloud speech API, ever;
 - no cloud LLM except the user's own API key (BYOK) or an agent CLI the user is signed in to (Claude Code, Codex: run unmodified, headless, on their own plan), opt-in: the first start's welcome asks, with the local model (Gemma) preselected, and nothing big downloads before it is answered ("Later" chooses none);
-- every licence must allow commercial distribution;
+- every part Subtle ships must be under a licence compatible with GPL-3.0 (MIT, BSD, Apache-2.0, MPL-2.0, LGPL and the like; not GPL-2.0-only); models are downloaded, not shipped, and keep their own terms;
 - the LGPL parts (FFmpeg's ffmpeg.exe, built audio-only without GPL parts by `packaging/ffmpeg.sh`; python-soxr with libsoxr; pynput, shipped as its .py files) stay replaceable, and the installer carries their source and every notice in `legal\` (`packaging/build-windows.sh`). The site's licences page waits in `docs/site-licenses/` until the owner publishes it.
 
 **Undecided:**
-- the Pro feature set beyond the language coach, and whether BYOK is free or Pro;
-- prices;
-- the payment provider (the seller is in the EU, Poland);
 - code signing for Windows and macOS;
 - the macOS and Linux audio and hotkey layers.
 

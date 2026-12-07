@@ -380,7 +380,7 @@ stderr) и, если вышла версия новее, предлагает е
    LGPL, только чтение звука, без GPL-частей), а `build-windows.sh` кладёт его
    в ядро и в `build/ffmpeg/` (его берёт страница Files под `run.cmd`; или
    ffmpeg из PATH) и собирает `build/legal/` → `legal\` установщика:
-   `LICENSE.txt` (лицензия Subtle), `THIRD-PARTY-NOTICES.txt` (FFmpeg,
+   `LICENSE.txt` (GPL-3.0 из `LICENSE` с уведомлением Subtle), `THIRD-PARTY-NOTICES.txt` (FFmpeg,
    Python-часть ядра по dist-info сборки, Rust-крейты по `cargo about`,
    скачиваемые модели), тексты LGPL/GPL и исходники LGPL-частей (FFmpeg,
    python-soxr с libsoxr; pynput лежит в ядре своими `.py`).
@@ -455,3 +455,13 @@ packaging/sync-appkin.sh
 https://appkin.dev/embed/by-appkin.css и, если оба пришли, заменяет ими блок во
 всех страницах и файл стилей; если хоть один не скачался, ничего не меняет.
 Потом посмотреть страницы и закоммитить.
+
+## Лицензия
+
+Subtle — свободная программа под GNU GPL 3.0 или любой более поздней версией
+(`LICENSE`), © 2026 Yauheni Padniuk (Appkin). Части, которые идут в
+инсталляторе, — под совместимыми с ней лицензиями (MIT, BSD, Apache-2.0,
+MPL-2.0, LGPL; GPL-2.0-only — нельзя): их тексты, уведомления и исходники
+LGPL-частей лежат в `legal\` установщика. Модели не входят в инсталлятор:
+они скачиваются при первом запуске и остаются под своими лицензиями
+(`docs/site-licenses/`).
