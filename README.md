@@ -27,12 +27,120 @@ Everything runs on your computer: speech recognition with
 [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp) (the engine
 of [Handy](https://github.com/cjpais/Handy), `handy-computer/*` GGUF models
 checked against their SHA-256), translation with the built-in language model
-Gemma 4 E4B in [llama.cpp](https://github.com/ggml-org/llama.cpp). Nothing but
-Python needs installing: the models and llama.cpp download themselves.
+Gemma 4 E4B in [llama.cpp](https://github.com/ggml-org/llama.cpp). Nothing else
+needs installing: the models and llama.cpp download themselves.
 Translation, dictation polishing and notes can go to an API with your own key
 (see "Your own API key"); speech recognition always stays on the computer.
 
 ![The Meeting page during a call: each line in English, with its Spanish translation below](landing/assets/img/meeting.webp)
+
+## Install
+
+Subtle is for Windows only for now: there are no macOS or Linux builds.
+
+**Download:**
+[Subtle-x64-setup.exe](https://updates.subtle.appkin.dev/latest/Subtle-x64-setup.exe)
+(about 50 MB). It always gives the latest version.
+
+You need:
+
+- Windows 10 or Windows 11, 64-bit (x64);
+- ideally a graphics card with Vulkan: the language model takes about 3 GB of
+  its memory, speech recognition about 1.6 GB. Without one everything runs on
+  the processor, more slowly (see "Speed and hardware");
+- about 7 GB of disk for the models;
+- a headset: with speakers the microphone hears the call a second time.
+
+1. **Windows may ask you to confirm.** The installer is not code-signed, so
+   SmartScreen can say "Windows protected your PC" and name an unknown
+   publisher. Click **More info**, then **Run anyway**.
+2. **It installs for your account only,** in `%LOCALAPPDATA%\Subtle`, without
+   asking for administrator rights.
+3. **The first start** downloads the speech models (~1.6 GB), the final one
+   first: after it, dictation works (until then the pill shows the download's
+   percentage). An interrupted download goes on where it stopped, and each
+   file is checked against its SHA-256 before it is used. The first start asks
+   two things: the language to translate meetings into (Windows' language is
+   filled in: its display languages, then its keyboard layouts; "Off" for an
+   English-only Windows) and where the language model runs: Gemma 4 E4B on the
+   computer (5.2 GB and llama.cpp 40 MB, downloaded after the speech models;
+   recommended with 6 GB or more of graphics memory), your own API key, Claude
+   Code or Codex if it finds one, or "Later". Until a model is chosen nothing
+   more downloads: meetings and files are not translated, there are no notes,
+   and a dictation is pasted only if it needs no translation. Everything
+   together takes ~5 GB of graphics memory. The empty meeting page shows how
+   to try it without a call (any video with speech, and Start) and the
+   dictation key; the Dictation page has a box to try dictation in.
+4. **A meeting:** choose the spoken language (for a meeting in one language
+   that is more accurate than Auto) and the translation language, then press
+   **Start** or `Ctrl + Alt + M` from any app.
+
+If you record a meeting, tell the people in it: at the first meeting Subtle
+reminds you once and offers a sentence you can copy. After the first pasted
+dictation it offers once to start with Windows (in the tray), so the hotkey
+always works. **Settings → About:** "Send feedback" opens an email to the
+developer in your mail app (the version, Windows and the graphics card filled
+in; nothing is sent by itself), and the licence (GPL 3.0) is stated there; the
+installed app also opens its text and the third-party notices, and the
+**Source code** row leads to the source of the version you run.
+
+**Updates** take care of themselves. The app checks 20 s after it starts, then
+every hour and on **Settings → Updates → Check now**. It downloads a new
+version at once and installs it when nothing is going on: no meeting,
+dictation, file or notes (the installer runs silently and the app restarts by
+itself). Each version is signed for its version number, and the app refuses
+one that is not. Settings → Updates shows what it found, and why, if an update
+could not be installed.
+
+More help (microphone and call audio, the graphics card, hotkeys) is on
+[subtle.appkin.dev/support](https://subtle.appkin.dev/support/).
+
+### Where your data is
+
+Everything is in `%LOCALAPPDATA%\io.github.muspelheim.subtle` (until
+3 December 2026 `%LOCALAPPDATA%\subtle`, moved by itself on the first start):
+- `models\`: the models; `llama.cpp\`: the language model's server;
+- `settings.json`: the settings (only what you changed);
+- `subtle.db`: every meeting and file: sentences, speakers, translations,
+  search. It is written as the meeting goes, so a crash loses nothing;
+- `sessions\<date_time>\`: `audio.wav` (as recognition heard it),
+  `transcript.md` (the export: time, speaker, language, original, translation)
+  and `notes.md`;
+- `dictations\`: the audio of each dictation (the text and the step times are
+  in `subtle.db`; Claude does not see them);
+- `subtle.log`: errors and crashes. If the window did not open or the app
+  closed by itself, the reason is here (for a crash in native code, the stacks
+  of all threads).
+
+### Uninstalling
+
+If you turned on start with Windows, turn it off in Settings first. Then
+uninstall Subtle in Windows Settings → Apps → Installed apps (on Windows 10,
+Apps & features). The uninstaller closes Subtle and waits for it to save a
+meeting in progress. Tick **Delete the application data** to erase the models,
+settings and recordings too; leave it unticked to keep them for a later
+install. By hand (and for `run.cmd`):
+
+```
+rmdir /s /q "%LOCALAPPDATA%\io.github.muspelheim.subtle"   # models, settings, recordings
+rmdir /s /q "%LOCALAPPDATA%\subtle"                       # the venv for run.cmd
+```
+
+## Source code
+
+The source is at https://github.com/muspelheim/subtle, under the GNU GPL 3.0
+or later (see "Licence"). Each release is tagged `v<version>`: the source of
+the installer you have is the tag of the version shown in **Settings →
+About** (for 0.4.0, the tag `v0.4.0`), and the **Source code** row there opens
+it.
+
+## Contributing and feedback
+
+Bug reports and ideas are welcome as
+[GitHub issues](https://github.com/muspelheim/subtle/issues). Feedback can also
+go to hello@appkin.dev (or **Settings → About → Send feedback**). If something
+failed or crashed, `subtle.log` from the data folder helps; read it first if
+you like, it stays on your computer unless you send it.
 
 ## How it works
 
@@ -186,57 +294,7 @@ neither downloaded nor loaded, and all of it works where Gemma does not
   nothing), it stays in the history on the Dictation page, and the pill says
   why. The same happens while Gemma is downloading.
 
-## Running it
-
-You need Windows 10/11, Python 3.12 (`py install 3.12`), ideally a graphics
-card (Vulkan). Without one everything runs on the CPU, more slowly.
-
-1. **`run.cmd`.** On the first start (and after `requirements.txt` changes)
-   it installs the dependencies into `%LOCALAPPDATA%\subtle\venv`. Then it
-   opens the window. The speech models (~1.6 GB) download at once, the final
-   one first: after it, dictation works (until then the pill shows the
-   download's percentage). An interrupted download goes on where it stopped.
-2. **The first start** asks two things: the language to translate meetings
-   into (Windows' language is filled in: its display languages, then its
-   keyboard layouts; "Off" for an English-only Windows) and where the language
-   model runs: Gemma 4 E4B on the computer (5.2 GB and llama.cpp 40 MB,
-   downloaded after the speech models; recommended with 6 GB or more of
-   graphics memory), your own API key, Claude Code or Codex if it finds one, or "Later". Until
-   a model is chosen nothing more downloads: meetings and files are not
-   translated, there are no notes, and a dictation is pasted only if it needs
-   no translation. Everything together takes ~5 GB of graphics memory (see
-   "Speed and hardware"). The empty meeting page shows how to try it without a
-   call (any video with speech, and Start) and the dictation key; the
-   Dictation page has a box to try dictation in.
-3. **A meeting:** choose the spoken language (for a meeting in one language
-   that is more accurate than Auto) and the translation language, then press
-   **Start** or the hotkey.
-
-Where everything is, all in `%LOCALAPPDATA%\io.github.muspelheim.subtle`
-(until 3 December 2026 `%LOCALAPPDATA%\subtle`, moved by itself on the first
-start):
-- `models\`: the models; `llama.cpp\`: the language model's server;
-- `settings.json`: the settings (only what you changed);
-- `subtle.db`: every meeting and file: sentences, speakers, translations,
-  search. It is written as the meeting goes, so a crash loses nothing;
-- `sessions\<date_time>\`: `audio.wav` (as recognition heard it),
-  `transcript.md` (the export: time, speaker, language, original, translation)
-  and `notes.md`;
-- `dictations\`: the audio of each dictation (the text and the step times are
-  in `subtle.db`; Claude does not see them);
-- `subtle.log`: errors and crashes. If the window did not open or the app
-  closed by itself, the reason is here (for a crash in native code, the stacks
-  of all threads).
-
-If you record a meeting, tell the people in it: at the first meeting Subtle
-reminds you once and offers a sentence you can copy. After the first pasted
-dictation it offers once to start with Windows (in the tray), so the hotkey
-always works. **Settings → About:** "Send feedback" opens an email to the
-developer in your mail app (the version, Windows and the graphics card filled
-in; nothing is sent by itself), and the licence (GPL 3.0) is stated there; the
-installed app also opens its text and the third-party notices.
-
-### Settings
+## Settings
 
 | What | Default |
 | --- | --- |
@@ -262,17 +320,7 @@ full-screen window (a game, a video, a presentation): there Subtle ignores the
 keys, and `Shift + Space` in a game still walks and jumps. It is turned on
 in Settings ("In full-screen apps").
 
-### Console mode
-
-```
-run.cmd --browser            the same interface in a browser (prints the address), if the window does not open
-run.cmd --devices            the audio devices (* marks the defaults)
-run.cmd --probe 5            5 s from the headphones and the microphone: how much sound came in
-run.cmd --file talk.wav      run a WAV as a meeting (--lang de-DE, --to ru|off, --final Qwen3-ASR-1.7B, --vocab "A,B")
-run.cmd --classic            the old minimal window
-```
-
-### Speed and hardware
+## Speed and hardware
 
 Dictation timings (Core Ultra 7 270K, RTX 4070 Ti; recognition by Parakeet
 Ultra, a 30-word sentence polished by Gemma 4 E4B). "Before → after" is
@@ -325,8 +373,8 @@ before and after guessing words and choosing threads (below):
   beginning (with a cloud API, longer than several hours). Edits to the text
   do not update the notes: press "Redo notes".
 - Hiding works for Claude only; Subtle's own search still shows the meeting.
-- While the project lives in WSL, the MCP server for Claude runs from
-  `\\wsl.localhost\...`, so WSL must be available.
+- When `run.cmd` runs from a project in WSL, the MCP server for Claude runs
+  from `\\wsl.localhost\...`, so WSL must be available.
 - The "on the CPU" mark in the dictation timings appears only if the language
   model went to the processor entirely. If only some of its layers fit in the
   graphics card, there is no mark, although the processor does most of the
@@ -341,23 +389,33 @@ before and after guessing words and choosing threads (below):
   not let keyboard events into them). If the clipboard holds a picture or
   files, the text is typed character by character, so as not to overwrite
   them.
-- Start with Windows writes the path of `run.cmd` to the registry. While the
-  project lives in WSL that path is `\\wsl.localhost\...`, and signing in to
-  Windows starts WSL. To not depend on WSL, copy the project folder into
+- Under `run.cmd`, start with Windows writes the path of `run.cmd` to the
+  registry. While the project lives in WSL that path is
+  `\\wsl.localhost\...`, and signing in to Windows starts WSL. To not depend on WSL, copy the project folder into
   Windows (say `C:\Subtle`) and run `run.cmd` from there.
 
-## Uninstalling
+## Build from source
 
-The installed app: through Windows' "Installed apps"; the "delete data" box
-erases the models and recordings too. By hand (and for `run.cmd`):
+### Running it
+
+You need Windows 10/11 and Python 3.12 (`py install 3.12`). Clone the
+repository and start `run.cmd`. On the first start (and after
+`requirements.txt` changes) it installs the dependencies into
+`%LOCALAPPDATA%\subtle\venv`, then opens the window. The rest is as for the
+installed app ("Install", from the first start on): the models download, the
+data goes to the same folder, and the app does not update itself.
+
+### Console mode
 
 ```
-rmdir /s /q "%LOCALAPPDATA%\io.github.muspelheim.subtle"   # models, settings, recordings
-rmdir /s /q "%LOCALAPPDATA%\subtle"                       # the venv for run.cmd
+run.cmd --browser            the same interface in a browser (prints the address), if the window does not open
+run.cmd --devices            the audio devices (* marks the defaults)
+run.cmd --probe 5            5 s from the headphones and the microphone: how much sound came in
+run.cmd --file talk.wav      run a WAV as a meeting (--lang de-DE, --to ru|off, --final Qwen3-ASR-1.7B, --vocab "A,B")
+run.cmd --classic            the old minimal window
 ```
-If you turned on start with Windows, turn it off in Settings first.
 
-## Development
+### Tests
 
 ```
 python -m pytest tests
@@ -421,15 +479,15 @@ update.
    stay beside the new ones. It erases it only if it really is Subtle's
    (`core\subtle-core.exe`).
 
-### Updates
+### Updates and releases
 
-The installed app checks `https://updates.subtle.appkin.dev/latest.json` 20 s
-after the start, then every hour and on Settings → Updates → Check now. It
-downloads a new version at once and installs it when nothing is going on: no
-meeting, dictation, file or notes (on Windows the installer runs silently and
-the app restarts by itself). If the installer does not start, the app goes on
-in its own version, says why in Settings and does not try that version again
-by itself, only on Check now (the remembered failure is `update-failed.json`
+The installed app checks `https://updates.subtle.appkin.dev/latest.json` (the
+`endpoints` in `app/tauri.conf.json`) 20 s after the start, then every hour and
+on Settings → Updates → Check now. It downloads a new version at once and
+installs it when nothing is going on: no meeting, dictation, file or notes (on
+Windows the installer runs silently and the app restarts by itself). If the
+installer does not start, the app goes on in its own version, says why in
+Settings and does not try that version again by itself, only on Check now (the remembered failure is `update-failed.json`
 in the data folder). A file is accepted only with a signature by the key in
 `app/updater.pub` that names that very version (`requireSignedVersion`), so an
 old signed build cannot be passed off under a new number. The bucket and the
@@ -451,14 +509,26 @@ To release a version: raise `version` in `app/tauri.conf.json` and
 `app/Cargo.toml`, commit, then
 
 ```
-packaging/release.sh 0.3.0
+packaging/release.sh 0.4.0
+git tag v0.4.0 && git push origin v0.4.0
 ```
 
 The script builds the core on Windows and the installer in Docker, both from
 what is committed (`git archive HEAD`), not from the working folder, signs the
 installer and publishes it through `infra/subtle/publish.sh`. It asks for the
 key's password at the very start and checks it with a test signature before
-building.
+building. It does not tag: tag the released commit `v<version>` yourself and
+push the tag, since Settings → About leads to that tag as the version's source.
+
+Publishing needs the owner's signing key and the `infra` repository, so only
+the owner can release to `updates.subtle.appkin.dev`. An installer you build
+yourself is not signed for the updater, and the setup is not code-signed.
+Note that a release build keeps the key in `app/updater.pub` and the address
+in `app/tauri.conf.json`, so as it is it checks the official address and
+replaces itself with a newer official version. To stop that, put a line
+starting with `PLACEHOLDER` in `app/updater.pub` (the app then says in
+Settings that the build has no update key); to update from your own server,
+put your own key there and your address in `app/tauri.conf.json`.
 
 ### Site
 

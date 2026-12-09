@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 import urllib.parse
+import webbrowser
 from difflib import SequenceMatcher
 from functools import partial
 from pathlib import Path
@@ -1044,6 +1045,15 @@ class Controller:
             os.startfile(url)
         return {"url": url}  # elsewhere the window opens it
 
+    def api_source(self) -> dict:
+        """This version's source code on GitHub, in the user's browser: the one URL this opens."""
+        url = source_url(self.update.get("current") if self.update else None)
+        if sys.platform == "win32":
+            os.startfile(url)
+        else:
+            webbrowser.open(url)  # never the window itself: that would replace Subtle's page
+        return {"url": url}
+
     def api_open_legal(self, name: str) -> dict:
         """Subtle's licence or the third-party notices, from the installed app's legal folder."""
         folder = legal_dir()
@@ -1084,6 +1094,14 @@ def feedback_url(version: str | None, details: list[str]) -> str:
     body = "\n".join(["", "", "---", "Sent from Subtle. What helps to answer:", *details])
     return f"mailto:{FEEDBACK}?" + urllib.parse.urlencode({"subject": subject, "body": body},
                                                          quote_via=urllib.parse.quote)
+
+
+SOURCE = "https://github.com/muspelheim/subtle"
+
+
+def source_url(version: str | None) -> str:
+    """The source of this version, tagged v<version>; the repository when the version is unknown (run.cmd)."""
+    return f"{SOURCE}/tree/v{urllib.parse.quote(version)}" if version else SOURCE
 
 
 def legal_dir() -> Path | None:
