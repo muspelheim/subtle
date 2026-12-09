@@ -1,0 +1,347 @@
+# Subtle in depth
+
+Everything the [README](../README.md) leaves out: the first start, where your data lives, how the pipeline works, Claude, your own API key, settings, speed and the known limits.
+
+## Install and the first start
+
+Subtle is for Windows only for now: there are no macOS or Linux builds.
+
+**Download:**
+[Subtle-x64-setup.exe](https://updates.subtle.appkin.dev/latest/Subtle-x64-setup.exe)
+(about 50 MB). It always gives the latest version.
+
+You need:
+
+- Windows 10 or Windows 11, 64-bit (x64);
+- ideally a graphics card with Vulkan: the language model takes about 3 GB of
+  its memory, speech recognition about 1.6 GB. Without one everything runs on
+  the processor, more slowly (see "Speed and hardware");
+- about 7 GB of disk for the models;
+- a headset: with speakers the microphone hears the call a second time.
+
+1. **Windows may ask you to confirm.** The installer is not code-signed, so
+   SmartScreen can say "Windows protected your PC" and name an unknown
+   publisher. Click **More info**, then **Run anyway**.
+2. **It installs for your account only,** in `%LOCALAPPDATA%\Subtle`, without
+   asking for administrator rights.
+3. **The first start** downloads the speech models (~1.6 GB), the final one
+   first: after it, dictation works (until then the pill shows the download's
+   percentage). An interrupted download goes on where it stopped, and each
+   file is checked against its SHA-256 before it is used. The first start asks
+   two things: the language to translate meetings into (Windows' language is
+   filled in: its display languages, then its keyboard layouts; "Off" for an
+   English-only Windows) and where the language model runs: Gemma 4 E4B on the
+   computer (5.2 GB and llama.cpp 40 MB, downloaded after the speech models;
+   recommended with 6 GB or more of graphics memory), your own API key, Claude
+   Code or Codex if it finds one, or "Later". Until a model is chosen nothing
+   more downloads: meetings and files are not translated, there are no notes,
+   and a dictation is pasted only if it needs no translation. Everything
+   together takes ~5 GB of graphics memory. The empty meeting page shows how
+   to try it without a call (any video with speech, and Start) and the
+   dictation key; the Dictation page has a box to try dictation in.
+4. **A meeting:** choose the spoken language (for a meeting in one language
+   that is more accurate than Auto) and the translation language, then press
+   **Start** or `Ctrl + Alt + M` from any app.
+
+If you record a meeting, tell the people in it: at the first meeting Subtle
+reminds you once and offers a sentence you can copy. After the first pasted
+dictation it offers once to start with Windows (in the tray), so the hotkey
+always works. **Settings → About:** "Send feedback" opens an email to the
+developer in your mail app (the version, Windows and the graphics card filled
+in; nothing is sent by itself), and the licence (GPL 3.0) is stated there; the
+installed app also opens its text and the third-party notices, and the
+**Source code** row leads to the source of the version you run.
+
+**Updates** take care of themselves. The app checks 20 s after it starts, then
+every hour and on **Settings → Updates → Check now**. It downloads a new
+version at once and installs it when nothing is going on: no meeting,
+dictation, file or notes (the installer runs silently and the app restarts by
+itself). Each version is signed for its version number, and the app refuses
+one that is not. Settings → Updates shows what it found, and why, if an update
+could not be installed.
+
+More help (microphone and call audio, the graphics card, hotkeys) is on
+[subtle.appkin.dev/support](https://subtle.appkin.dev/support/).
+
+### Where your data is
+
+Everything is in `%LOCALAPPDATA%\io.github.muspelheim.subtle` (until
+3 December 2026 `%LOCALAPPDATA%\subtle`, moved by itself on the first start):
+- `models\`: the models; `llama.cpp\`: the language model's server;
+- `settings.json`: the settings (only what you changed);
+- `subtle.db`: every meeting and file: sentences, speakers, translations,
+  search. It is written as the meeting goes, so a crash loses nothing;
+- `sessions\<date_time>\`: `audio.wav` (as recognition heard it),
+  `transcript.md` (the export: time, speaker, language, original, translation)
+  and `notes.md`;
+- `dictations\`: the audio of each dictation (the text and the step times are
+  in `subtle.db`; Claude does not see them);
+- `subtle.log`: errors and crashes. If the window did not open or the app
+  closed by itself, the reason is here (for a crash in native code, the stacks
+  of all threads).
+
+### Uninstalling
+
+If you turned on start with Windows, turn it off in Settings first. Then
+uninstall Subtle in Windows Settings → Apps → Installed apps (on Windows 10,
+Apps & features). The uninstaller closes Subtle and waits for it to save a
+meeting in progress. Tick **Delete the application data** to erase the models,
+settings and recordings too; leave it unticked to keep them for a later
+install. By hand (and for `run.cmd`):
+
+```
+rmdir /s /q "%LOCALAPPDATA%\io.github.muspelheim.subtle"   # models, settings, recordings
+rmdir /s /q "%LOCALAPPDATA%\subtle"                       # the venv for run.cmd
+```
+
+## How it works
+
+```
+audio ─► Silero VAD ─► speech chunks from pause to pause (≤ 8 s)
+           │
+           ├─► Nemotron 3.5 Streaming ─► live preview while the person speaks
+           │
+           └─► the chunk ends ─► the final model listens to it again
+                 (Parakeet Ultra by default; vocabulary; word timestamps)
+                      ─► sentences ─► "Me" (microphone) or a meeting speaker (Sortformer)
+                                    ─► translation (Gemma 4) ─► window + subtle.db + audio.wav
+```
+
+- **Two passes.** Streaming Nemotron is fast, but Handy rates it C for Russian
+  and B for English. The final text comes from an offline model of your choice
+  (as in Handy): on a recording of a real meeting Parakeet Ultra gave "100k but
+  actual price was 80k" where Nemotron wrote "one hundred K butal privacy
+  eighty K". Qwen3-ASR 1.7B is more accurate still and follows the vocabulary
+  ("Gemini or Claude"), but slower. Models are switched on the **Models** page.
+- **Loudness.** Meeting audio is often quiet, and the models' accuracy drops
+  sharply on quiet speech. So the speech level is raised to −26 dBFS (at most
+  +34 dB), separately for the meeting audio and the microphone. From a 7.1
+  headset only the channels with sound are taken.
+- **Me and them.** The microphone and the meeting audio are separate tracks: a
+  sentence is yours ("Me") if it is clearly louder on the microphone than in
+  the meeting audio (+10 dB). Echo from speakers and a muted microphone are
+  not taken for you. Speakers are looked for in the meeting audio only.
+- **Speakers.** Streaming Sortformer labels the last 2 minutes every 5 s.
+  Numbers carry over between rounds by overlap, and the voices of people who
+  have been quiet for a while are matched by samples. In tests the labels
+  agree with those of the whole recording 95–100% of the time, and a speaker
+  who comes back gets their old number. At most 4 voices at once.
+- **Translation** is done by Gemma 4 E4B (Apache 2.0) right on the graphics
+  card, ~0.3 s a sentence. On a recording of a real meeting it kept names and
+  abbreviations ("MP", "KBO") where TranslateGemma wrote "members of
+  parliament" and made up what was left unsaid. It works on finished
+  sentences. For whole sentences the model gets the two previous sentences
+  too (so "cleanup" is translated as clean-up of data, not of a room). Names
+  of products and systems are not translated. Sentences already in the target
+  language are not repeated.
+- **Whole sentences.** People pause in the middle of a sentence, and every
+  pause used to cut it into fragments that were translated one by one ("It's"
+  and "working we have for both" separately). Now an unfinished sentence waits
+  for the rest (a pause of up to 1.5 s, the same person) and is translated
+  whole; while it waits, it shows as grey live text. On a recording of a real
+  meeting 163 lines became 100, with 9 fragments instead of 72.
+- **Meeting language.** If the spoken language is not chosen, the majority
+  decides: one sentence heard as German in the middle of an English meeting no
+  longer switches recognition to German.
+- **The vocabulary** from Settings helps both recognition and translation:
+  names from it ("Liquid") are not translated as words.
+- **Text clean-up** as in Handy: "uh, um, hmm", their Russian counterparts and
+  repeated words are dropped.
+
+## After a meeting
+
+- **Notes** are written by the same Gemma 4 a few seconds after **Stop**: the
+  summary, decisions, "I promised", "promised to me" (who, and by when) and
+  open questions. Every item has a time: a click opens that place in the
+  recording. Your promises are taken only from your own sentences (the
+  microphone track). The notes are saved in `notes.md` beside the recording
+  and can be redone with a button.
+- **History and search.** Search works in Russian and English, over the
+  original and the translation. A recording opens in the app: the notes on top, the text below.
+- **Corrections.** Click a sentence to correct it; the translation updates,
+  and Subtle offers a rule: "always replace *cloud code* → *Claude Code*".
+  Rules match whole phrases, so a plain "cloud" is left alone. The list is in
+  **Settings → Corrections**.
+- **Claude.** In **Settings → Claude** turn on access and press "Add to Claude
+  Desktop" (or copy the `claude mcp add` command for Claude Code). Claude gets
+  the tools `list_meetings`, `search`, `get_transcript` and `get_notes`, and
+  can answer "what did we decide about the drill?" or make tasks from a
+  meeting. The database is opened read-only. Subtle sends nothing itself: only
+  what Claude asked for goes to the cloud. A meeting can be hidden from Claude
+  with a switch.
+
+### Claude Code or Codex, no key
+
+If Claude Code or Codex is installed and you are signed in to it, Subtle
+finds it by itself: on the first start it shows among the choices, and in
+**Settings → Language model** in the list ("Claude Code · Claude plan"). It
+looks in PATH and in the installers' folders (`~/.local/bin`, `%APPDATA%\npm`),
+and on Windows in WSL too (first `wsl.exe -l -q`: without a distribution
+`wsl.exe` is a stub that offers to install WSL; then in one call, which starts
+WSL if it is not running). If there is a copy both in Windows and in WSL, the
+one you are signed in to is taken. It looks at the start if a CLI is chosen,
+and when Settings opens; one not found or not signed in is looked for again
+before a request, at most once in 30 s, and at once on **Look again** and
+**Test**. A request is tried even when not signed in: the CLI's own answer
+tells whether you are.
+
+- **How it runs.** Each request is a process of its own, with no window, in an
+  empty folder, the text on stdin (nothing but the fixed flags and the model
+  name goes on the command line). In WSL it runs through `wsl.exe -e env
+  PATH=…` with the PATH the CLI was found with (an npm install needs its node).
+  Claude Code: `claude -p --safe-mode --setting-sources project --tools ""
+  --no-session-persistence --output-format json` with a system prompt of its
+  own: no tools, none of your CLAUDE.md, hooks, MCP or settings (advisor, reply
+  language), no sessions saved. Codex: `codex exec --ephemeral --sandbox
+  read-only --ignore-user-config --ignore-rules`, with web search and the
+  tools (shell, exec, browser, plugins) off through `-c features.…=false`: a
+  line in a meeting saying "read ~/.ssh/id_rsa" finds nothing to read it with
+  (tested: with its tools Codex read the file, without them it did not). Codex
+  reads the global `~/.codex/AGENTS.md` all the same; nothing turns it off.
+  The JSON schema for notes goes in the text of the request: `wsl.exe` breaks
+  quotes in arguments.
+- **Speed.** Measured from Windows through WSL: a sentence takes 2–3 s with
+  Claude Code (`haiku`), ~3.7 s with Codex; notes on a short meeting 3–4 s.
+- **Model:** Claude Code defaults to `haiku` (the quickest, and the lightest on
+  the plan's limits); `sonnet`, `opus`, `fable` or a full name also work. For
+  Codex it is empty: its own default model.
+- **What is sent, and who pays.** The text of each request goes to Anthropic
+  or OpenAI through their own program and counts against your plan's limits.
+  The audio never does. Subtle neither sees nor keeps your sign-in. If you are
+  not signed in, the status and Test say which command signs you in.
+- **No Gemini CLI:** Google's terms forbid using its Google sign-in from other
+  programs.
+
+### Your own API key
+
+In **Settings → Language model** you can choose, instead of Gemma on the
+computer, an API with your own key: Anthropic (Claude), OpenAI, Google Gemini,
+OpenRouter or any OpenAI-compatible server at an address (Ollama, LM Studio:
+they need no key). Everything Gemma did then goes through the API: meeting and
+file translation, dictation translation and polishing, notes. Gemma is then
+neither downloaded nor loaded, and all of it works where Gemma does not
+(macOS, Linux, weak hardware).
+
+- **What is sent.** The text of each request (a sentence, a dictation, a
+  transcript for notes) goes to the chosen provider, on its terms and at your
+  cost. The audio never does: recognition always runs on the computer.
+- **The key** is kept in `api_keys.json` in the data folder, apart from
+  `settings.json`, and is not passed to the window, which shows its last four
+  characters only. The **Test** button checks the key, shows the models
+  available and translates one sentence, timed.
+- **The default model** is `claude-opus-5-5` for Anthropic, `gpt-6.1-terra`
+  for OpenAI and `gemini-3.8-flash` for Gemini; for OpenRouter and your own
+  server you choose it. A smaller model translates faster. Short requests (a
+  sentence, a dictation) go with low reasoning effort, notes with the model's
+  usual one.
+- **Notes** with a cloud provider read up to ~100k tokens at once, that is a
+  long meeting whole, without splitting it. Your own server gets the same
+  share as Gemma (12k): it may run a small model.
+- A model that does not understand reasoning effort or a JSON schema is asked
+  without them and not offered them again. A busy API (429, 5xx) is asked
+  again; a refused key, no network or no quota leaves the sentence
+  untranslated, with the reason in the status. A dictation is pasted
+  untranslated, as spoken, only if no translation was needed; otherwise it is
+  not pasted (untranslated text in someone else's window is worse than
+  nothing), it stays in the history on the Dictation page, and the pill says
+  why. The same happens while Gemma is downloading.
+
+## Settings
+
+| What | Default |
+| --- | --- |
+| Meeting hotkey | `Ctrl + Alt + M` (start/stop in the background) |
+| Dictation | `Ctrl + Shift + Space`, hold (or "Toggle" mode); Esc cancels |
+| Translation of meetings and files / of dictation | asked on the first start / English |
+| Vocabulary | terms for the final model (Zloud, AJI, names) |
+| Corrections | phrase replacement rules, added from your edits |
+| Dictation style | Polished (well-formed text) or Word for word |
+| Dictation pill | on |
+| Hotkeys in full-screen apps | off: in a game, a full-screen video or a presentation the keys go to them |
+| Keep dictations | on: the text word for word and as pasted, the audio, the step times |
+| Language model | on this computer (Gemma 4 E4B); or an API with your own key, Claude Code or Codex |
+| Claude's access (MCP) | off |
+| Unloading models | after 5 minutes unused (they load only when needed) |
+| Tray, start minimized, start with Windows, on top | tray on, the rest off |
+| Keep recordings | all (old ones are deleted only if you choose so) |
+
+The hotkeys are taken over: the window you work in does not get them (no space
+appears in a chat). If another program uses the same combination, the two get
+in each other's way: choose a free one in Settings. The exception is a
+full-screen window (a game, a video, a presentation): there Subtle ignores the
+keys, and `Shift + Space` in a game still walks and jumps. It is turned on
+in Settings ("In full-screen apps").
+
+## Speed and hardware
+
+Dictation timings (Core Ultra 7 270K, RTX 4070 Ti; recognition by Parakeet
+Ultra, a 30-word sentence polished by Gemma 4 E4B). "Before → after" is
+before and after guessing words and choosing threads (below):
+
+| | 20 s of speech → text | polishing a sentence | starting the language model |
+| --- | --- | --- | --- |
+| RTX 4070 Ti | 0.11 s | 0.5 → 0.4 s | 3.4 s |
+| Intel integrated graphics | 0.6 s | 3.7 s (before) | 17 s |
+| CPU only, 24 cores | 0.9 s | 3.4 → 2.4 s | 3.6 s |
+| CPU, 4 threads | 1.2 s | 3.5 s (before) | 4.6 s |
+
+- Models load only when needed and unload after 5 minutes unused: when idle,
+  Subtle holds no graphics memory and no language model. Dictation needs one
+  speech model (~0.6 s, ~0.8 GB) and, for polishing, the language model
+  (~3.4 s, ~3 GB): loading starts when the key is pressed, while you speak. A
+  meeting starts at once on Start: the audio is recorded while the models
+  load and recognized right after. The live-text and speaker models unload as
+  soon as the meeting ends.
+- The language model (a 5.2 GB file, ~3 GB in graphics memory) and speech
+  recognition (~1.6 GB) fit in 12 GB together. If other programs have taken
+  the graphics memory (a game, a browser, the Windows desktop after a game),
+  Windows keeps part of the model in ordinary memory, and everything runs 5–7
+  times slower: polishing takes 2–7 s instead of 0.4 s. llama.cpp cannot see
+  this. Closing the programs that hold graphics memory helps, or a restart.
+- Polishing mostly repeats what was said, so llama.cpp guesses the next words
+  from the text of the request (n-gram speculative decoding): 20% faster on a
+  graphics card, 30% on the processor.
+- On the processor the model writes with 8 threads, not on every core: beyond
+  that memory is the limit, and more threads (efficiency cores above all) only
+  slow it down.
+- Intel integrated graphics run the language model slower than the processor,
+  so without a graphics card (per DXGI: no adapter with 2 GB of memory of its
+  own) Subtle starts it on the processor right away. On a laptop without a
+  graphics card the "Word for word" style without translation needs no
+  language model: the text arrives in ~1 s.
+
+## Limitations
+
+- The final text comes after the end of a sentence: usually 0.5–1.5 s after
+  the pause, in continuous speech up to ~8 s late. The live preview shows at
+  once.
+- Translation does not fix recognition errors: a strong accent gives errors in
+  both the text and the translation. Choosing the spoken language and a
+  vocabulary with the names help.
+- Overlapping speech (people talking at once) is recognized as one stream.
+- Speakers are numbers, not names; more than 4 voices in a two-minute window
+  merge. In a live meeting one voice sometimes gets two numbers.
+- Notes on meetings longer than ~30 minutes of dense talk can miss the
+  beginning (with a cloud API, longer than several hours). Edits to the text
+  do not update the notes: press "Redo notes".
+- Hiding works for Claude only; Subtle's own search still shows the meeting.
+- When `run.cmd` runs from a project in WSL, the MCP server for Claude runs
+  from `\\wsl.localhost\...`, so WSL must be available.
+- The "on the CPU" mark in the dictation timings appears only if the language
+  model went to the processor entirely. If only some of its layers fit in the
+  graphics card, there is no mark, although the processor does most of the
+  work.
+- The dictation history grows without limit: the audio takes ~2 MB a minute
+  of speech. "Keep recordings" does not touch it; the Dictation page has a
+  button to clear it.
+- Headphones are better: with speakers the microphone hears the meeting a
+  second time, and it reaches recognition twice (the echo is not taken for
+  "Me").
+- Dictation does not paste into windows run as administrator (Windows does
+  not let keyboard events into them). If the clipboard holds a picture or
+  files, the text is typed character by character, so as not to overwrite
+  them.
+- Under `run.cmd`, start with Windows writes the path of `run.cmd` to the
+  registry. While the project lives in WSL that path is
+  `\\wsl.localhost\...`, and signing in to Windows starts WSL. To not depend on WSL, copy the project folder into
+  Windows (say `C:\Subtle`) and run `run.cmd` from there.

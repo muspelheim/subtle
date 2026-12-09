@@ -133,7 +133,7 @@ Gemma 4 E4B in llama.cpp does translation, polishing and notes.
 
 ## Evidence on Hand
 
-- **Measurements on real recordings, in `README.md`:**
+- **Measurements on real recordings, in `docs/guide.md`:**
   - final-pass accuracy examples: Parakeet "100k but actual price was 80k" against Nemotron "one hundred K butal privacy eighty K";
   - whole-phrase translation turned 163 lines into 100 and 72 fragments into 9;
   - speaker labels match a whole-recording labelling 95–100%;

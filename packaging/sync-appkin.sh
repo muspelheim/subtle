@@ -3,7 +3,7 @@
 # between <!-- appkin:by --> and <!-- /appkin:by --> in every page that has them (landing/ and
 # the licences page waiting in docs/site-licenses/), and its stylesheet, landing/assets/appkin-by.css.
 # Both are taken as they are; only the --appkin-* colours in landing/assets/site.css adapt them.
-# Run it when an app is added to Appkin or the block changes (README, "Site"), then look at
+# Run it when an app is added to Appkin or the block changes (docs/development.md, "Site"), then look at
 # the pages and commit.
 #
 #   packaging/sync-appkin.sh
