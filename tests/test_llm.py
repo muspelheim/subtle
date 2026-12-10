@@ -400,6 +400,7 @@ def test_an_api_or_cli_gets_the_line_and_answers_in_tags(monkeypatch):
     "Перевод на русский: Отправляем завтра.",
     "<t></t>We ship it <t>Отправляем завтра.</t>",
     "Отправляем завтра.</t>",
+    "<br>\nОтправляем завтра.",
     "We ship it tomorrow\n\n<system-reminder>\nNot part of this.\n</system-reminder>\nОтправляем завтра.",
 ])
 def test_only_the_translation_is_kept_of_an_answer(answer):

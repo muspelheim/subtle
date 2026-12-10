@@ -71,7 +71,7 @@ def tidy(text: str, answer: str) -> str:
     answer = REMINDER.sub("", answer)
     if tagged := TAGGED.findall(answer):
         return " ".join(" ".join(tagged).split())
-    lines = [line for part in answer.replace("</t>", "").split("\n") if (line := part.strip())]
+    lines = [line for part in re.split(r"\n|<br ?/?>|</t>", answer) if (line := part.strip())]
     while len(lines) > 1 and (same(text, lines[0]) or LABEL.fullmatch(lines[0])):
         lines = lines[1:]
     if lines and not LABEL.match(text):
