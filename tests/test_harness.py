@@ -3,6 +3,8 @@ stdin, their answers and failures read; against stand-ins that answer as Claude 
 and Codex do."""
 
 import json
+import os
+import shutil
 import subprocess
 import sys
 
@@ -52,6 +54,8 @@ def cli(tmp_path, monkeypatch):
         (bin_ / name).chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_}:/usr/bin:/bin")
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    which = shutil.which  # the folders looked in besides the PATH may hold this machine's own
+    monkeypatch.setattr(shutil, "which", lambda exe, mode=os.F_OK | os.X_OK, path=None: which(exe, path=str(bin_)))
     monkeypatch.setenv("LOG", str(log))
     monkeypatch.setattr(harness, "_seen", None)
     monkeypatch.setattr(models, "data_dir", lambda: tmp_path / "data")
