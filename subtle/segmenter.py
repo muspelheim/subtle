@@ -83,6 +83,11 @@ class Joiner:
         return [tuple(held[:4])] if held else []
 
     @property
+    def held_end(self) -> int | None:
+        """Where the sentence waiting for its rest ended, if there is one."""
+        return self.held[3] if self.held else None
+
+    @property
     def waiting(self) -> str | None:
         """The text waiting for its rest, if any."""
         return self.held[0] if self.held else None

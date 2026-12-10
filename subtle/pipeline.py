@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import itertools
 import threading
-import time
 from array import array
 
 import numpy as np
 
 from . import languages, rules
-from .asr import SAMPLE_RATE, SPEECH_LEVEL, Transcriber
+from .asr import PREROLL_S, SAMPLE_RATE, SPEECH_LEVEL, Transcriber
 from .audio import Mixer
 from .cleanup import clean
 from .diarize import Diarizer
@@ -28,7 +27,6 @@ def next_id() -> int:
 
 
 JOIN_PAUSE = int(1.5 * SAMPLE_RATE)  # an unfinished sentence takes on what follows this soon
-JOIN_IDLE_S = 1.5                    # ...and goes out alone after this long with nothing said
 HELD = 0                             # its live text's key in "partial" events (stretches start at 1)
 
 
@@ -110,7 +108,6 @@ class LiveSession:
         self.translator: Translator | None = None
         self.joiner = Joiner(JOIN_PAUSE)
         self.joining = threading.Lock()
-        self.spoken = time.monotonic()  # when the last live text or sentence came
         self.closed = threading.Event()
         self.diarizer = Diarizer(
             lambda: models.diar,  # loaded on the diarizer's thread: the meeting starts at once
@@ -147,7 +144,6 @@ class LiveSession:
             self.recorder.audio(pcm)
 
     def _partial(self, stretch: int, text: str) -> None:
-        self.spoken = time.monotonic()  # still talking: a sentence left open may go on
         spoken = languages.spoken(self.asr.language, self.asr.preferred)
         self.on_event("partial", stretch, clean(text, spoken))
 
@@ -159,7 +155,6 @@ class LiveSession:
         with self.joining:
             done = self.joiner.add(text, lang, start, end, side)
             waiting = self.joiner.waiting
-            self.spoken = time.monotonic()
         self._out(done, waiting)
 
     def _out(self, done: list, waiting: str | None) -> None:
@@ -171,13 +166,22 @@ class LiveSession:
             self.on_event("final", HELD)
 
     def _settle(self) -> None:
-        """A sentence left open goes out alone once nothing more is said."""
+        """A sentence left open goes out alone once nothing can follow it any more: the
+        audio heard is past the pause, and no stretch that began within it is still
+        being spoken or recognized. By the audio's clock: live text comes a second and
+        more after the voice, so waiting for it by the wall's cut sentences in two."""
         while not self.closed.wait(0.25):
             with self.joining:
-                if self.joiner.waiting is None or time.monotonic() - self.spoken < JOIN_IDLE_S:
+                if (end := self.joiner.held_end) is None or self._may_go_on(end):
                     continue
                 done = self.joiner.flush()
             self._out(done, None)
+
+    def _may_go_on(self, end: int) -> bool:
+        """Can what is said next still join a sentence that ended at `end`?"""
+        by = end + JOIN_PAUSE
+        return (self.asr.pos < by + int(PREROLL_S * SAMPLE_RATE)
+                or any(start <= by for start in list(self.asr.undone.values())))
 
     def _emit(self, text: str, lang: str | None, start: int, end: int) -> None:
         sentence_id = next_id()

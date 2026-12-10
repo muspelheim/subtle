@@ -142,7 +142,15 @@ class Transcriber:
         self.preferred = list(preferred)  # ...among these locales; none: any language
         self.att_right = att_right
         self.on_partial, self.on_audio, self.on_error = on_partial, on_audio, on_error
-        self.final = FinalPass(lambda: models.final, vocabulary, on_sentence, on_final, on_error)
+        # Stretches (id -> start) whose sentences are not all out yet: being spoken, or
+        # waiting for the final pass. What they say may still continue an earlier sentence.
+        self.undone: dict[int, int] = {}
+
+        def done(stretch_id):
+            self.undone.pop(stretch_id, None)
+            on_final(stretch_id)
+
+        self.final = FinalPass(lambda: models.final, vocabulary, on_sentence, done, on_error)
         self.audio: queue.Queue = queue.Queue()
         self.stopping = threading.Event()
         self.last_audio = time.monotonic()
@@ -254,6 +262,7 @@ class Transcriber:
         )
         if stretch.audio:
             stretch.stream.feed(stretch.pcm())
+        self.undone[stretch.id] = start
         return stretch
 
     def _cut(self, stretch: Stretch, frame: int, live) -> Stretch:
@@ -264,6 +273,8 @@ class Transcriber:
         _, f = min(candidates)
         at = min(max(f * frame + frame // 2 - stretch.start, BLOCK), self.pos - stretch.start)
         pcm = stretch.pcm()
+        # Before this one can be done: what it leaves unfinished waits for the rest.
+        self.undone[self.stretches + 1] = stretch.start + at
         self._close(stretch, at)
         rest = self._open(stretch.start + at, [pcm[at:]], live)
         rest.frames = [(g, p) for g, p in stretch.frames if g * frame >= stretch.start + at]
@@ -304,6 +315,8 @@ class Transcriber:
                 stretch.stream.reset()
             except Exception:
                 pass
+            for later in [i for i in self.undone if i > stretch.id]:
+                self.undone.pop(later, None)  # the rest of a cut that failed: it never began
             self.final.submit(stretch.id, None, stretch.start, None)
         return None
 

@@ -1,3 +1,5 @@
+import threading
+import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -203,14 +205,58 @@ def test_you_are_never_glued_to_them():
     assert texts == ["I think we could", "move it to Friday."]
 
 
-def test_a_sentence_left_open_goes_out_when_nothing_more_is_said():
-    import threading
-    import time
+def settle(s, seconds=0.6):
+    """The joiner's thread, for a while."""
+    threading.Thread(target=s._settle, daemon=True).start()
+    time.sleep(seconds)
+    s.closed.set()
 
+
+def said(events):
+    return [e[2] for e in events if e[0] == "sentence"]
+
+
+def test_a_sentence_left_open_goes_out_when_nothing_more_is_said():
     s, events = session(FakeSource)
     s._sentence("and that is all from my side", "en-US", 0, SR)
-    s.spoken = time.monotonic() - 10  # silence since
+    s.asr.pos = 4 * SR  # silence since
+    settle(s)
+    assert said(events) == ["and that is all from my side"]
+
+
+def test_a_sentence_left_open_waits_for_the_rest_still_being_recognized():
+    # The rest began within the pause, but its first text comes late: live text takes
+    # the model over a second, however short the pause was.
+    s, events = session(FakeSource)
+    s._sentence("So we need to see if there are", "en-US", 0, 2 * SR)
+    s.asr.pos = 6 * SR
+    s.asr.undone[2] = 3 * SR - 4800  # the stretch they are speaking now
     threading.Thread(target=s._settle, daemon=True).start()
-    time.sleep(0.6)
+    time.sleep(2.2)
+    assert said(events) == []
+    s._sentence("false positives.", "en-US", 3 * SR, 5 * SR)
+    s.asr.undone.clear()
     s.closed.set()
-    assert [e[2] for e in events if e[0] == "sentence"] == ["and that is all from my side"]
+    assert said(events) == ["So we need to see if there are false positives."]
+
+
+def test_a_sentence_left_open_does_not_wait_for_what_comes_too_late():
+    s, events = session(FakeSource)
+    s._sentence("and that is all from my side", "en-US", 0, SR)
+    s.asr.pos = 9 * SR
+    s.asr.undone[2] = 6 * SR  # someone speaks, long after
+    settle(s)
+    assert said(events) == ["and that is all from my side"]
+
+
+def test_a_stretch_is_undone_until_its_sentences_are_out():
+    s, _ = session(FakeSource)
+    stream = SimpleNamespace(feed=lambda pcm: None, reset=lambda: None)
+    live = SimpleNamespace(stream=lambda **kw: stream)
+    stretch = s.asr._open(3 * SR, [], live)
+    assert s.asr.undone == {stretch.id: 3 * SR}
+    s.asr._abandon(stretch)  # handed to the final pass, with nothing to transcribe
+    assert s.asr.undone == {stretch.id: 3 * SR}
+    s.asr.final.jobs.put(None)
+    s.asr.final._run()  # the model cannot load: it still reports the stretch done
+    assert s.asr.undone == {}
