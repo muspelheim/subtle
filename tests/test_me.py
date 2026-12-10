@@ -185,6 +185,21 @@ def test_a_voice_sample_outweighs_a_blip_the_last_round_numbered():
     assert labelled == [(7, 1)] and d.speakers == 1
 
 
+def test_voices_that_say_no_sentence_use_no_numbers_up():
+    model = SimpleNamespace(diarize_info=SimpleNamespace(max_speakers=4))
+    labelled = []
+    d = Diarizer(lambda: model, lambda i, n: labelled.append((i, n)), print)
+    d.feed(np.zeros(60 * SR, np.float32))
+    d.add(1, 0, 4 * SR)
+    d.add(2, 40 * SR, 48 * SR)
+    segments = [Seg(t0_ms=0, t1_ms=4000, speaker_id=0),
+                Seg(t0_ms=10000, t1_ms=12000, speaker_id=1),  # two voices that were nothing
+                Seg(t0_ms=20000, t1_ms=22000, speaker_id=2),
+                Seg(t0_ms=40000, t1_ms=48000, speaker_id=3)]
+    d.step(SimpleNamespace(run=lambda pcm, family: segments), final=True)
+    assert labelled == [(1, 1), (2, 2)] and d.speakers == 4
+
+
 def test_a_sentence_cut_at_a_pause_comes_out_whole_and_shows_meanwhile():
     from subtle.pipeline import HELD
     s, events = session(FakeSource)

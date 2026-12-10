@@ -125,7 +125,8 @@ audio ─► Silero VAD ─► speech chunks from pause to pause (≤ 8 s)
   Numbers carry over between rounds by overlap, and the voices of people who
   have been quiet for a while are matched by samples. In tests the labels
   agree with those of the whole recording 95–100% of the time, and a speaker
-  who comes back gets their old number. At most 4 voices at once.
+  who comes back gets their old number. At most 4 voices at once: in a
+  meeting of more people, someone who comes back may get a new number.
 - **Translation** is done by Gemma 4 E4B (Apache 2.0) right on the graphics
   card, ~0.3 s a sentence. On a recording of a real meeting it kept names and
   abbreviations ("MP", "KBO") where TranslateGemma wrote "members of
@@ -142,13 +143,19 @@ audio ─► Silero VAD ─► speech chunks from pause to pause (≤ 8 s)
   meeting 163 lines became 100, with 9 fragments instead of 72.
 - **Meeting language.** If the spoken language is not chosen, the majority
   decides: one sentence heard as German in the middle of an English meeting no
-  longer switches recognition to German.
+  longer switches recognition to German. Changed during a meeting, the
+  language applies from the next phrase.
 - **Preferred languages.** Choose the languages you speak and hear in
   **Settings → Languages**: Auto-detect then picks only among them (a single
   one is taken as it is), and they come first in the lists. A model that hears
   some other language listens again in one of yours. Parakeet, the default,
   does not say what language it heard and cannot be told: for it they only
   decide the live text's language and the label of each line.
+- **The end of the call.** Once nobody but you has spoken for 5 minutes, Subtle
+  asks whether the call is over, in its window and in the pill over other
+  apps, and after 5 more stops recording, unless someone speaks or you press
+  **Keep recording**. A recording in which nobody but you has spoken at all is
+  never stopped.
 - **The vocabulary** from Settings helps both recognition and translation:
   names from it ("Liquid") are not translated as words.
 - **Text clean-up** as in Handy: "uh, um, hmm", their Russian counterparts and
@@ -160,7 +167,8 @@ audio ─► Silero VAD ─► speech chunks from pause to pause (≤ 8 s)
   summary, decisions, "I promised", "promised to me" (who, and by when) and
   open questions. Every item has a time: a click opens that place in the
   recording. Your promises are taken only from your own sentences (the
-  microphone track). The notes are saved in `notes.md` beside the recording
+  microphone track). A recording under a minute gets them only when you ask.
+  The notes are saved in `notes.md` beside the recording
   and can be redone with a button.
 - **History and search.** Search works in Russian and English, over the
   original and the translation. A recording opens in the app: the notes on top, the text below.

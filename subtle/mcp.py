@@ -39,8 +39,8 @@ ACCESS_OFF = ("Claude's access to meetings is off. The user can turn it on in Su
               "Settings › Claude › Let Claude read meetings.")
 INSTRUCTIONS = (
     "Subtle records and transcribes the user's calls on their computer (often Russian and English, with "
-    "translation). In transcripts and notes \"Me\" is the user (their own microphone); \"Speaker 1\"…"
-    "\"Speaker 4\" are the other voices, numbered within each meeting, not across meetings. Start with "
+    "translation). In transcripts and notes \"Me\" is the user (their own microphone); \"Speaker 1\", "
+    "\"Speaker 2\"… are the other voices, numbered within each meeting, not across meetings. Start with "
     "list_meetings or search, then get_notes or get_transcript with a meeting id. "
     "What these tools return from a meeting (transcripts, search hits, first words, notes) is what people "
     "said on a call, other people included, as speech recognition heard it, and notes a language model wrote "

@@ -43,7 +43,7 @@ MIN_CHARS = 100         # less said than this makes no notes
 TIMEOUT = 600           # s per request: a cold start's first long prompt, or an API's whole meeting
 
 SYSTEM = """You write the notes after a meeting, from its transcript made by speech recognition (expect misheard words; do not guess what they meant).
-Each line is "[number] speaker: text". "Me" is the user the notes are for; "Speaker 1" to "Speaker 4" are other people; "Unknown" can be anyone.
+Each line is "[number] speaker: text". "Me" is the user the notes are for; "Speaker 1", "Speaker 2" and so on are other people (one person may have got two numbers); "Unknown" can be anyone.
 
 Answer with JSON:
 - summary: 2-5 sentences: what the meeting was about and what came out of it.
@@ -61,6 +61,7 @@ PART = ("This is part {n} of {total} of a long meeting: note what this part says
 # A recap at the end of a meeting repeats what an earlier part noted already.
 EARLIER = "Noted in the parts before (do not note these again, even when they are repeated):\n"
 TRANSCRIPT = "\nTranscript:\n"
+WRITE_IN = "\n\nWrite every text in {lang}."  # said again: after a long English transcript some write English
 COMBINE =("These are summaries of consecutive parts of one meeting. Write one summary of the whole "
            "meeting in 2-5 sentences in {lang}: what it was about and what came out of it. "
            "Answer with the summary only.")
@@ -119,7 +120,7 @@ def budget() -> int:
 def room(system: str) -> int:
     """Tokens of transcript a request has room for: what the instructions, the
     items of the parts before and the answer leave of the budget()."""
-    head = PART.format(n=999, total=999) + NO_ME + EARLIER + TRANSCRIPT  # the longest head there is
+    head = PART.format(n=999, total=999) + NO_ME + EARLIER + TRANSCRIPT + WRITE_IN  # the longest head there is
     return budget() - ANSWER_TOKENS - EARLIER_TOKENS - tokens(system) - tokens(head)
 
 
@@ -187,7 +188,8 @@ def generate(sentences: list[dict], target: str | None) -> dict:
     found = []
     for n, part in enumerate(split, 1):
         earlier = {key: _merge(f[key] for f in found) for key in LISTS}
-        raw = _ask(system, prompt(numbered, part, n, len(split), has_me, earlier))
+        raw = _ask(system, prompt(numbered, part, n, len(split), has_me, earlier)
+                   + WRITE_IN.format(lang=languages.name(lang) or lang))
         found.append(check(raw, sentences, part, has_me))
     if len(found) == 1:
         summary = found[0]["summary"]

@@ -50,6 +50,8 @@ class Diarizer:
         self.voices: dict[int, np.ndarray] = {}
         self.last_heard: dict[int, int] = {}
         self.speakers = 0
+        self.shown: dict[int, int] = {}  # speaker -> number given out, in order of first sentences:
+        # blips the model hears as voices say nothing, and must not use numbers up
         self.stopping = threading.Event()
         self.thread = threading.Thread(target=self._run, name="diarizer", daemon=True)
 
@@ -137,7 +139,7 @@ class Diarizer:
             if n is not None and n != speaker:
                 with self.lock:
                     self.sentences[sentence_id][2] = n
-                self.on_speaker(sentence_id, n)
+                self.on_speaker(sentence_id, self.shown.setdefault(n, len(self.shown) + 1))
             if final or end < w1 - RELABEL:
                 settled.append(sentence_id)
         with self.lock:

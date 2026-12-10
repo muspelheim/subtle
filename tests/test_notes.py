@@ -449,6 +449,22 @@ def test_stop_returns_at_once_and_notes_follow(app, model):
     assert app.c.api_notes(app.id) == ready  # stored: no new job
 
 
+def test_the_language_is_said_again_after_the_transcript(app, model):
+    calls = model(answer())
+    notes.generate(store.get_session(app.id)["sentences"], "ru")
+    assert calls[0].user.endswith("\n\nWrite every text in Russian.")
+
+
+def test_a_short_recording_gets_notes_only_when_asked(app, model):
+    model(answer())
+    app.c.session.stop = lambda: store.finish_session(app.id, 27.0)  # started again at once, say
+    app.c.api_stop()
+    assert app.c.notes_job is None and not notes_events(app.events)
+    assert app.c.api_notes(app.id) == {"state": "working"}
+    wait(app.c)
+    assert notes_events(app.events)[-1] == (app.id, "ready", None)
+
+
 def test_failure_is_an_event_and_the_next_call_retries(app, model):
     model("garbage", "garbage", answer())
     app.c.api_stop()

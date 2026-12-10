@@ -26,7 +26,7 @@ Schema (PRAGMA user_version = 2):
                                     (ids restart every process; imported ones are 1..n)
       start_s     REAL NOT NULL     position in audio.wav, seconds
       end_s       REAL NOT NULL
-      speaker     TEXT              'me' (own mic), '1'..'4' (meeting voices), NULL = unknown
+      speaker     TEXT              'me' (own mic), '1', '2'... (meeting voices), NULL = unknown
       lang        TEXT              locale such as en-US, NULL = unknown
       text        TEXT NOT NULL
       translation TEXT              NULL = none (off, skipped, failed, or not yet there)
@@ -201,7 +201,7 @@ def set_translation(session: str, sid: int, translation: str | None, source: str
 
 
 def set_speaker(session: str, sid: int, speaker) -> None:
-    """`speaker`: 1..4 for meeting voices, "me" for the user's mic."""
+    """`speaker`: 1, 2, ... for meeting voices, "me" for the user's mic."""
     _write("UPDATE sentences SET speaker = ? WHERE session = ? AND sid = ?", _speaker(speaker), session, sid)
 
 

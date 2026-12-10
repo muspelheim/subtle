@@ -26,6 +26,7 @@ from .settings import Settings
 
 QUIET_S = 300     # the others not heard this long: is the call over?
 ANSWER_S = 300    # nobody says it is not: the recording stops this long after the question
+AUTO_NOTES_S = 60  # a shorter recording gets notes only when asked: a call started again, a test
 KEEP_LINES = 400  # transcript lines the UI can re-read after a reload
 
 
@@ -915,9 +916,10 @@ class Controller:
         return {"state": "working"}
 
     def _auto_notes(self, session: str) -> None:
-        """Notes on a meeting or file that just ended, unless next to nothing was said."""
+        """Notes on a meeting or file that just ended, unless it was short or next to nothing was said."""
         s = store.get_session(session)
-        if not self.closing and llm.chosen() and s is not None and notes.enough(s["sentences"]):
+        if (not self.closing and llm.chosen() and s is not None and (s["duration_s"] or 0) >= AUTO_NOTES_S
+                and notes.enough(s["sentences"])):
             self._write_notes(session)
 
     def _write_notes(self, session: str) -> None:
