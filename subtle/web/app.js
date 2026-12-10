@@ -65,6 +65,11 @@ function options(select, items, value) {
   select.value = value ?? "";
 }
 const byName = (obj) => Object.entries(obj).sort((a, b) => a[1].localeCompare(b[1]));
+// The languages speech can be in, the preferred ones first (Settings › Languages).
+const speechLanguages = () => {
+  const first = S.settings.preferred_languages;
+  return [...first.map((c) => [c, S.languages.speech[c] || c]), ...byName(S.languages.speech).filter(([c]) => !first.includes(c))];
+};
 const STYLES = [["polish", "Polished"], ["exact", "Word for word"]];  // dictation_style
 
 /* A transcript kept in the DOM line by line: an update touches only what changed, so new
@@ -243,7 +248,7 @@ const RENDER = {
     options($("#meeting-device"), [["", `${device(d.default_meeting)} · default`], ...(d.meeting || []).map((l) => [l, device(l)])], s.meeting_device);
     options($("#mic-device"), [["", `${device(d.default_mic)} · default`], ["off", "Off"], ...(d.mics || []).map((l) => [l, device(l)])], s.mic_device);
     for (const id of ["#meeting-device", "#mic-device"]) $(id).title = $(id).selectedOptions[0]?.textContent || "";
-    options($("#speech-language"), [["", "Auto-detect"], ...byName(S.languages.speech)], s.speech_language);
+    options($("#speech-language"), [["", "Auto-detect"], ...speechLanguages()], s.speech_language);
     options($("#target-language"), [["", "Off (transcribe only)"], ...byName(S.languages.target)], s.target_language);
     $("#pin").classList.toggle("on", !!s.on_top);
   },
@@ -304,7 +309,7 @@ const RENDER = {
     el.textContent = { ready: "Ready", listening: "Listening…", working: `${S.dictationStep || "Transcribing"}…` }[state] || state;
     $("#dictation-hotkey").textContent = prettyKey(s.hotkey_dictation);
     $("#dictation-mode-label").textContent = s.dictation_mode === "toggle" ? "press to start, press again to type" : "hold while you speak";
-    options($("#dictation-language"), [["", "Auto-detect"], ...byName(S.languages.speech)], s.dictation_language);
+    options($("#dictation-language"), [["", "Auto-detect"], ...speechLanguages()], s.dictation_language);
     options($("#dictation-target"), [["", "As spoken (no translation)"], ...byName(S.languages.target)], s.dictation_target);
     options($("#dictation-style"), STYLES, s.dictation_style || "polish");
     $("#dictation-clear").hidden = !S.dictation.length;
@@ -318,7 +323,7 @@ const RENDER = {
 
   fileOptions() {  // apart from files(): progress events must not rebuild (and close) an open dropdown
     const s = S.settings;
-    options($("#file-language"), [["", "Auto-detect"], ...byName(S.languages.speech)], s.speech_language);
+    options($("#file-language"), [["", "Auto-detect"], ...speechLanguages()], s.speech_language);
     options($("#file-target"), [["", "Off (transcribe only)"], ...byName(S.languages.target)], s.target_language);
   },
 
@@ -342,11 +347,19 @@ const RENDER = {
     const corrections = `<div class="terms">${(s.replacements || []).map((r, i) => `<span class="term">${esc(r.from)}<span class="dim">→</span>${esc(r.to)}<button data-unrule="${i}" title="Remove">×</button></span>`).join("")}
       <span class="rule-add"><input type="text" id="rule-from" placeholder="Heard as"><span class="dim">→</span><input type="text" id="rule-to" placeholder="Write as">
       <button class="btn small" data-action="add-rule">Add</button></span></div>`;
+    const spoken = s.preferred_languages;
+    const preferred = `<div class="terms">${spoken.map((c) => `<span class="term">${esc(S.languages.speech[c] || c)}<button data-unspoken="${esc(c)}" title="Remove" aria-label="Remove ${esc(S.languages.speech[c] || c)}">×</button></span>`).join("")}
+      <span class="term-add" title="Add a language"><svg><use href="#i-plus"/></svg><select id="add-spoken" aria-label="Add a language"><option value="" hidden></option>${
+        speechLanguages().slice(spoken.length).map(([c, l]) => `<option value="${esc(c)}">${esc(l)}</option>`).join("")}</select></span></div>`;
+    const info = (text) => `<span class="info" tabindex="0" role="note" aria-label="${esc(text)}" title="${esc(text)}"><svg><use href="#i-info"/></svg></span>`;
     const key = (k) => `<button class="btn hotkey" data-hotkey="${k}">${esc(prettyKey(s[k]))}</button>`;
     const translator = S.status.translator === "ready" ? `${esc(S.status.llm)} · ready${S.status.translator_cpu ? ` on the CPU (${esc(S.status.translator_cpu)}), slower` : ""}` : S.status.translator === "loading" ? "loading…"
       : S.status.translator === "idle" ? `${esc(S.status.llm)} · unloaded, starts when a meeting translates, a dictation is polished or notes are written` : esc(S.status.translator);
     $("#settings-page").innerHTML = `
       <h1>Settings</h1>
+      <h2>Languages</h2><div class="group">
+        <div class="row"><div class="what"><b>Preferred languages</b>${info("The languages you speak and hear. Auto-detect picks only among them, and they come first in the lists. None: any language.")}</div>${preferred}</div>
+      </div>
       <h2>Translation</h2><div class="group">
         ${row("Meetings and files", "Language the transcript is translated into.", select("target_language", [["", "Off"], ...byName(S.languages.target)]))}
         ${row("Dictation", "Dictated text is typed in this language.", select("dictation_target", [["", "As spoken"], ...byName(S.languages.target)]))}
@@ -732,6 +745,15 @@ $("#settings-page").addEventListener("keydown", attempt(async (e) => {
   const term = e.target.value.trim();
   if (term && !S.settings.vocabulary.includes(term)) await api("settings", { changes: { vocabulary: [...S.settings.vocabulary, term] } });
 }));
+
+/* Settings › Languages */
+$("#settings-page").addEventListener("change", (e) => {
+  if (e.target.id === "add-spoken") set("preferred_languages", [...S.settings.preferred_languages, e.target.value]);
+});
+$("#settings-page").addEventListener("click", (e) => {
+  const un = e.target.closest("[data-unspoken]");
+  if (un) set("preferred_languages", S.settings.preferred_languages.filter((c) => c !== un.dataset.unspoken));
+});
 
 /* Settings › Corrections */
 const addRule = attempt(async () => {

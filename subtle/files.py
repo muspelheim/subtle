@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import rules
+from . import languages, rules
 from .asr import SAMPLE_RATE, SPEECH_LEVEL, transcribe
 from .cleanup import clean
 from .diarize import Diarizer
@@ -112,7 +112,8 @@ def level(pcm: np.ndarray, speech: list[tuple[int, int]]) -> np.ndarray:
     return np.clip(pcm * min(50.0, max(1.0, SPEECH_LEVEL / rms)), -1.0, 1.0)
 
 
-def transcribe_file(path: str, models, language, target, vocabulary, folder: Path, emit, replacements=()) -> None:
+def transcribe_file(path: str, models, language, target, vocabulary, folder: Path, emit, replacements=(),
+                    preferred=()) -> None:
     """Run the whole file; `emit(kind, **data)` reports progress, lines, translations, speakers."""
     emit("file", stage="Reading the file", progress=0.0)
     pcm = decode(path, lambda share: emit("file", progress=0.1 * share))
@@ -122,6 +123,7 @@ def transcribe_file(path: str, models, language, target, vocabulary, folder: Pat
     spans = stretches(models.vad, pcm)
     pcm = level(pcm, spans)
 
+    language = languages.spoken(language, preferred)
     recorder = Recorder(folder, [
         f"Subtle file transcription {time.strftime('%Y-%m-%d %H:%M:%S')}",
         f"File: {path}",
@@ -149,7 +151,7 @@ def transcribe_file(path: str, models, language, target, vocabulary, folder: Pat
 
     translator = Translator(target, on_translation, vocabulary) if target else None
     try:
-        lines = _transcribe(pcm, spans, models, language, vocabulary, replacements, translator, recorder, emit)
+        lines = _transcribe(pcm, spans, models, language, vocabulary, replacements, translator, recorder, emit, preferred)
         _diarize(pcm, lines, models, on_speaker, emit)
     finally:  # whatever happened, save what was done
         if translator:
@@ -159,7 +161,7 @@ def transcribe_file(path: str, models, language, target, vocabulary, folder: Pat
         recorder.close()
 
 
-def _transcribe(pcm, spans, models, language, vocabulary, replacements, translator, recorder, emit) -> list:
+def _transcribe(pcm, spans, models, language, vocabulary, replacements, translator, recorder, emit, preferred) -> list:
     lines = []
     joiner = Joiner(JOIN_PAUSE)  # a sentence cut at a pause, glued back to its rest
 
@@ -177,7 +179,7 @@ def _transcribe(pcm, spans, models, language, vocabulary, replacements, translat
         for i, (a, b) in enumerate(spans):
             emit("file", stage=f"Transcribing {i + 1} of {len(spans)}", progress=0.1 + 0.75 * i / len(spans))
             try:
-                found = transcribe(session, models.final, pcm[a:b], language, vocabulary, a)
+                found = transcribe(session, models.final, pcm[a:b], language, vocabulary, a, preferred)
             except Exception as e:  # one bad stretch, not the whole file
                 emit("error", message=f"{a / SAMPLE_RATE:.0f}s: {type(e).__name__}: {e}")
                 continue

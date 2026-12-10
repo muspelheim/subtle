@@ -183,6 +183,14 @@ option { background: var(--panel); }
 .term button { border: 0; background: none; color: var(--faint); cursor: pointer; padding: 0 2px; font-size: 15px; line-height: 1; }
 .term button:hover { color: var(--warn); }
 .terms input { width: 160px; padding-right: 10px; }
+.term-add { position: relative; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--dim); transition: color .15s, background .15s; }
+.term-add:hover { color: var(--text); background: var(--panel-2); }
+.term-add:focus-within { box-shadow: 0 0 0 1px var(--accent) inset; }
+.term-add svg { width: 15px; height: 15px; }
+.term-add select { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; opacity: 0; }  /* the list, under the plus */
+.info { display: inline-grid; margin-left: 8px; vertical-align: -3px; border-radius: 50%; color: var(--faint); cursor: help; transition: color .15s; }
+.info:hover, .info:focus-visible { color: var(--text); }
+.info svg { width: 15px; height: 15px; }
 .rule-add { display: inline-flex; align-items: center; gap: 6px; }
 .llm-field { display: inline-flex; align-items: center; gap: 6px; }
 .llm-field input { width: 230px; padding-right: 10px; }

@@ -9,7 +9,7 @@ from array import array
 
 import numpy as np
 
-from . import rules
+from . import languages, rules
 from .asr import SAMPLE_RATE, SPEECH_LEVEL, Transcriber
 from .audio import Mixer
 from .cleanup import clean
@@ -91,7 +91,7 @@ class LiveSession:
 
     def __init__(self, models, make_source, language, target, on_event,
                  recorder: Recorder | None = None, vocabulary=(), replacements=lambda: (),
-                 translator_ready=lambda: None):
+                 translator_ready=lambda: None, preferred=()):
         self.translator_ready = translator_ready
         self.recorder = recorder
         self.replacements = replacements
@@ -126,6 +126,7 @@ class LiveSession:
             on_final=lambda stretch: on_event("final", stretch),
             on_audio=self._audio,
             on_error=lambda msg: on_event("error", msg),
+            preferred=preferred,
         )
         self.source = make_source(self.asr.feed)
         # With your mic the mixer hands over both tracks: the diarizer hears only the
@@ -147,7 +148,8 @@ class LiveSession:
 
     def _partial(self, stretch: int, text: str) -> None:
         self.spoken = time.monotonic()  # still talking: a sentence left open may go on
-        self.on_event("partial", stretch, clean(text, self.asr.language))
+        spoken = languages.spoken(self.asr.language, self.asr.preferred)
+        self.on_event("partial", stretch, clean(text, spoken))
 
     def _sentence(self, text: str, lang: str | None, start: int, end: int) -> None:
         if not (text := clean(text, lang)):

@@ -437,7 +437,7 @@ class Controller:
         recorder = Recorder(self._new_folder(), [
             f"Subtle meeting {started}",
             f"Meeting audio: {speakers.label} · My mic: {mic.label if mic else 'off'}",
-            f"Speech: {languages.name(s['speech_language']) or 'auto'} · "
+            f"Speech: {languages.name(languages.spoken(s['speech_language'], s['preferred_languages'])) or 'auto'} · "
             f"Translate to: {languages.name(s['target_language']) or 'off'} · "
             f"Final pass: {catalog.BY_ID[models.final_id].name}",
             "audio.wav: 16 kHz mono, as the recognizer heard it; times are positions in it",
@@ -458,7 +458,7 @@ class Controller:
         try:
             session = LiveSession(models, make_source, s["speech_language"], s["target_language"],
                                   partial(self._on_session_event, recorder.id), recorder, s["vocabulary"],
-                                  lambda: self.settings["replacements"], loaded.wait)
+                                  lambda: self.settings["replacements"], loaded.wait, s["preferred_languages"])
             session.start()
         except Exception:
             recorder.discard()
@@ -571,6 +571,8 @@ class Controller:
         changed = self.settings.update(changes)
         if changed.keys() & {"llm_provider", "llm_models", "llm_url"}:
             self._switch_llm()
+        if "preferred_languages" in changed and (session := self.session):
+            session.asr.preferred = changed["preferred_languages"]  # from the next stretch of speech on
         if "final_model" in changed:
             self._switch_final()
         if "unload_after_min" in changed:
@@ -1018,7 +1020,8 @@ class Controller:
                 try:
                     transcribe_file(str(source), self.models_for_use(), s["speech_language"],
                                     s["target_language"], s["vocabulary"], folder,
-                                    lambda kind, **data: self.emit(kind, **data), s["replacements"])
+                                    lambda kind, **data: self.emit(kind, **data), s["replacements"],
+                                    s["preferred_languages"])
                     self.emit("file", done=True, progress=1.0)
                     self._auto_notes(folder.name)
                 except Exception as e:

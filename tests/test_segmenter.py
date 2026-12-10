@@ -68,9 +68,13 @@ def test_one_odd_language_tag_does_not_switch_the_meeting():
     from types import SimpleNamespace
 
     from subtle.asr import Transcriber
-    t = SimpleNamespace(heard=Counter(), last_tag=None)
+    t = SimpleNamespace(heard=Counter(), last_tag=None, preferred=[])
     pick = lambda tag: Transcriber._language(t, tag)
     assert [pick(x) for x in ("en-US", "en-US", "en-US", "en-US")] == ["en-US"] * 4
     assert pick("de-DE") == "en-US"       # "very good" heard as German: still English
     assert pick(None) == "en-US"          # untagged: the meeting's language
     assert pick("ru-RU") == "en-US" and pick("ru-RU") == "ru-RU"  # twice running: a real switch
+    t.preferred = ["ru-RU", "en-GB"]
+    assert pick("uk-UA") == pick("uk-UA") == "en-US"  # not one of the preferred, however often it comes
+    t.preferred = ["pl-PL"]  # changed mid-meeting: what was heard before does not count
+    assert pick(None) is None and pick("pl-PL") is None and pick("pl-PL") == "pl-PL"

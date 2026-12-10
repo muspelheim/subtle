@@ -215,12 +215,13 @@ class Dictation:
         start = time.monotonic()
         peak = float(np.abs(pcm).max()) or 1.0
         loud = np.clip(pcm * min(20.0, 0.5 / peak), -1.0, 1.0)  # dictation is close-talk: peak-normalize
+        spoken = languages.spoken(settings["dictation_language"], settings["preferred_languages"])
         with models.final.session() as session:
-            parts = transcribe(session, models.final, loud, settings["dictation_language"],
-                               settings["vocabulary"])
+            parts = transcribe(session, models.final, loud, spoken, settings["vocabulary"], 0,
+                               settings["preferred_languages"])
         timings["recognize"] = _since(start)
         timings["asr_device"] = "cpu" if models.final.backend.lower().startswith("cpu") else "gpu"  # "CPU", "Vulkan"
-        lang = next((p.lang for p in parts if p.lang), settings["dictation_language"])
+        lang = next((p.lang for p in parts if p.lang), spoken)
         heard = " ".join(p.text for p in parts)
         text = rules.apply(clean(heard, lang), settings["replacements"])
         if not text:

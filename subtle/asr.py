@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import transcribe_cpp
 
-from . import models as catalog
+from . import languages, models as catalog
 from .segmenter import LANG_TAG, sentences
 
 SAMPLE_RATE = 16000
@@ -136,9 +136,10 @@ class Transcriber:
     """
 
     def __init__(self, models: Models, language, vocabulary, on_partial, on_sentence,
-                 on_final, on_audio, on_error, att_right=13):
+                 on_final, on_audio, on_error, att_right=13, preferred=()):
         self.models = models
-        self.language = language  # a locale such as "en-US", or None to detect it
+        self.language = language  # a locale such as "en-US", or None to detect it...
+        self.preferred = list(preferred)  # ...among these locales; none: any language
         self.att_right = att_right
         self.on_partial, self.on_audio, self.on_error = on_partial, on_audio, on_error
         self.final = FinalPass(lambda: models.final, vocabulary, on_sentence, on_final, on_error)
@@ -247,7 +248,7 @@ class Transcriber:
         self.stretches += 1
         stretch = Stretch(self.stretches, start, [a for a in audio if len(a)])
         stretch.stream = live.stream(
-            language=self.language,
+            language=languages.spoken(self.language, self.preferred),
             keep_special_tags=True,  # "<de-DE>" tags tell the final pass the language
             family=transcribe_cpp.ParakeetStreamOptions(att_context_right=self.att_right),
         )
@@ -272,20 +273,24 @@ class Transcriber:
         stretch.stream.finalize()
         tags = LANG_TAG.findall(stretch.stream.text().full)
         stretch.stream.reset()
-        lang = self.language or self._language(tags[-1] if tags else None)
+        lang = (languages.spoken(self.language, self.preferred)
+                or self._language(tags[-1] if tags else None))
         frame = self.models.vad.vad_info.frame_samples
         end = stretch.start + (length if length is not None else len(stretch.pcm()))
         speech = any(p >= SPEECH_P for f, p in stretch.frames if f * frame < end)
         # A stretch with no speech left (the silent rest of a cut) only clears its live text.
         pcm = stretch.pcm()[:length] if speech else None
-        self.final.submit(stretch.id, pcm, stretch.start, lang)
+        self.final.submit(stretch.id, pcm, stretch.start, lang, self.preferred)
 
     def _language(self, tag: str | None) -> str | None:
         """A stretch's language when the user chose none. Its own tag counts only if
         the meeting is in that language or the last stretch had it too: one stretch
         tagged German in an English call is a misheard phrase, and handing "de" on
-        made the final model write German ("very good" came out "Wäre gut")."""
-        common = self.heard.most_common(1)[0][0] if self.heard else None
+        made the final model write German ("very good" came out "Wäre gut"). A tag
+        outside the preferred languages is misheard always."""
+        if not languages.allowed(tag, self.preferred):
+            tag = None
+        common = next((t for t, _ in self.heard.most_common() if languages.allowed(t, self.preferred)), None)
         previous, self.last_tag = self.last_tag, tag
         if tag:
             self.heard[tag] += 1
@@ -329,9 +334,9 @@ class FinalPass:
     def start(self) -> None:
         self.thread.start()
 
-    def submit(self, stretch_id: int, pcm: np.ndarray | None, start: int, lang: str | None) -> None:
+    def submit(self, stretch_id: int, pcm: np.ndarray | None, start: int, lang: str | None, preferred=()) -> None:
         """pcm None: nothing to transcribe, just report the stretch as done."""
-        self.jobs.put((stretch_id, pcm, start, lang))
+        self.jobs.put((stretch_id, pcm, start, lang, preferred))
 
     def stop(self) -> None:
         self.jobs.put(None)
@@ -346,10 +351,10 @@ class FinalPass:
             model = session = None
         try:
             while (job := self.jobs.get()) is not None:
-                stretch_id, pcm, start, lang = job
+                stretch_id, pcm, start, lang, preferred = job
                 if session is not None and pcm is not None:
                     try:
-                        for s in transcribe(session, model, pcm, lang, self.vocabulary, start):
+                        for s in transcribe(session, model, pcm, lang, self.vocabulary, start, preferred):
                             self.on_sentence(s.text, s.lang, s.start, s.end)
                     except Exception as e:
                         self.on_error(f"Final pass: {type(e).__name__}: {e}")
@@ -359,9 +364,11 @@ class FinalPass:
                 session.close()
 
 
-def transcribe(session, model, pcm: np.ndarray, lang: str | None, vocabulary, start: int = 0):
+def transcribe(session, model, pcm: np.ndarray, lang: str | None, vocabulary, start: int = 0,
+               preferred=()):
     """One stretch through an offline model -> sentences with timeline spans.
-    `lang` is a locale ("en-US"), a code ("en") or None to let the model detect it."""
+    `lang` is a locale ("en-US"), a code ("en") or None to let the model detect it:
+    one of the `preferred` locales, if any. A model that detects another listens again."""
     caps = model.capabilities
     kwargs = {}
     if hint := _supported(lang, caps.languages):
@@ -370,12 +377,18 @@ def transcribe(session, model, pcm: np.ndarray, lang: str | None, vocabulary, st
         kwargs["vocabulary"] = vocabulary
     timed = caps.max_timestamp_kind in ("word", "token")
     limit = caps.max_audio_ms * 16 - SAMPLE_RATE if caps.max_audio_ms else len(pcm)  # Whisper: 30 s
+    known = [p for p in preferred if _supported(p, caps.languages)]
     out = []
     for at in range(0, len(pcm), max(limit, SAMPLE_RATE)):
         piece = pcm[at:at + limit]
         result = session.run(piece, timestamps="word" if timed else "none", **kwargs)
+        spoken = result.language or lang
+        if not lang and spoken and known and not languages.allowed(spoken, preferred):
+            spoken = languages.nearest(spoken, known)
+            result = session.run(piece, timestamps="word" if timed else "none", **kwargs,
+                                 language=_supported(spoken, caps.languages))
         words = [(w.text, w.t0_ms * 16, w.t1_ms * 16) for w in result.words]
-        out += sentences(result.text, words, start + at, start + at + len(piece), result.language or lang)
+        out += sentences(result.text, words, start + at, start + at + len(piece), spoken)
     return out
 
 

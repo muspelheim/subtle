@@ -388,6 +388,8 @@ Plain, familiar, quiet until hovered.
 - **Status chip:** a 7px dot plus 12px Ash text; the dot is Smoke (idle), OK Green (ready), Paper pulsing (working) or Attention Amber (failed).
 - **Tag:** 11px text in a pill with a Hairline Strong outline, Ash text, no fill.
 - **Term:** a removable vocabulary word. Raised Graphite, Hairline border, 6px corners, and a × that turns Attention Amber on hover.
+- **Add to terms:** a 28px borderless + in Ash after the terms, over a native list; Raised Graphite on hover.
+- **Info:** a 15px Smoke (i) after a setting's title, its explanation in the tooltip.
 - **Timestamp (`at`):** 11.5px tabular time on Raised Graphite, 6px corners. On hover its border and text turn Vermilion; clicking it seeks the recording.
 
 ### Cards / Containers

@@ -8,6 +8,7 @@ import threading
 from . import models
 
 DEFAULTS = {
+    "preferred_languages": [],   # the locales Auto-detect picks from, also first in the lists; [] = any
     # Meeting
     "meeting_device": None,      # device label; None = the default speakers
     "mic_device": None,          # device label; None = Windows' default mic, "off" = none

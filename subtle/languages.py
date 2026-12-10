@@ -40,6 +40,27 @@ def name(code: str | None) -> str | None:
     return TARGET.get(code) or TARGET.get(base(code))
 
 
+def spoken(chosen: str | None, preferred: list[str]) -> str | None:
+    """The language speech is in: the one chosen, or the only one preferred. None: to be detected."""
+    return chosen or (preferred[0] if len({base(p) for p in preferred}) == 1 else None)
+
+
+def allowed(code: str | None, preferred: list[str]) -> bool:
+    """Speech may be in `code`: it is one of the preferred languages, or any will do."""
+    return not preferred or base(code) in {base(p) for p in preferred}
+
+
+# Written in Cyrillic: of the speech and target languages, and of the models' own.
+CYRILLIC = {"be", "bg", "kk", "mk", "ru", "sr", "uk"}
+
+
+def nearest(code: str, preferred: list[str]) -> str:
+    """Which of the preferred languages speech is in that a model took for `code`, none of
+    them: the first in the same alphabet (Russian is taken for Ukrainian), else the first."""
+    cyrillic = base(code) in CYRILLIC
+    return next((p for p in preferred if (base(p) in CYRILLIC) == cyrillic), preferred[0])
+
+
 def suggest_target(locales: list[str]) -> str | None:
     """What meetings are best translated into for someone whose system speaks
     `locales` (most wanted first): the first that is not English and can be a

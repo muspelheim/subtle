@@ -143,6 +143,12 @@ audio ─► Silero VAD ─► speech chunks from pause to pause (≤ 8 s)
 - **Meeting language.** If the spoken language is not chosen, the majority
   decides: one sentence heard as German in the middle of an English meeting no
   longer switches recognition to German.
+- **Preferred languages.** Choose the languages you speak and hear in
+  **Settings → Languages**: Auto-detect then picks only among them (a single
+  one is taken as it is), and they come first in the lists. A model that hears
+  some other language listens again in one of yours. Parakeet, the default,
+  does not say what language it heard and cannot be told: for it they only
+  decide the live text's language and the label of each line.
 - **The vocabulary** from Settings helps both recognition and translation:
   names from it ("Liquid") are not translated as words.
 - **Text clean-up** as in Handy: "uh, um, hmm", their Russian counterparts and
