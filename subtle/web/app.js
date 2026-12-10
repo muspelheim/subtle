@@ -231,7 +231,8 @@ const RENDER = {
     rec.classList.toggle("on", !!st.recording);
     rec.querySelector(".label").textContent = st.stopping ? "Stopping…" : st.recording ? "Stop" : "Start";
     rec.disabled = !!st.stopping || (!st.recording && st.models === "loading");
-    ["#meeting-device", "#mic-device", "#speech-language", "#target-language"].forEach((s) => ($(s).disabled = !!st.recording));
+    // The speech language may change: it applies from the next phrase.
+    ["#meeting-device", "#mic-device", "#target-language"].forEach((s) => ($(s).disabled = !!st.recording));
     const final = S.models.find((m) => m.id === S.settings.final_model);
     const bits = [];
     if (final) bits.push(`<span>Final pass: ${esc(final.name)}</span>`);
