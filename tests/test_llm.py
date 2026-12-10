@@ -378,6 +378,46 @@ def test_translate_asks_the_local_model_deterministically(monkeypatch):
     assert kw["temperature"] == 0 and kw["max_tokens"] == 64 + 3 * len("Ship it.")
 
 
+def test_an_api_or_cli_gets_the_line_and_answers_in_tags(monkeypatch):
+    asked = []
+    monkeypatch.setattr(llm, "remote", lambda: object())
+    monkeypatch.setattr(llm, "complete", lambda *a, **kw: asked.append(a) or "<t>Отправляем.</t>")
+    assert translate.translate("Ship it.", "en-US", "ru", ["Tests pass."], terms=["Zed"]) == "Отправляем."
+    system, user = asked[0]
+    assert "into Russian" in system and "English, as speech recognition heard it" in system and "Zed." in system
+    assert user.endswith("Tests pass.\n\n<line>Ship it.</line>")
+    translate.translate("Ship it.", None, "de")
+    assert "in any language, as speech" in asked[1][0] and asked[1][1] == "<line>Ship it.</line>"
+
+
+@pytest.mark.parametrize("answer", [
+    "Отправляем завтра.",
+    "<t>Отправляем завтра.</t>",
+    "We ship it tomorrow\n\n<t>Отправляем завтра.</t>",
+    "<t>Отправляем завтра.",
+    "We ship it tomorrow\n\n\nОтправляем завтра.",
+    "Russian translation:\n\nОтправляем завтра.",
+    "Перевод на русский: Отправляем завтра.",
+    "We ship it tomorrow.\n\nWait, let me fix that, in Russian it is:\n\nОтправляем завтра.",
+    "<br>\nОтправляем завтра.",
+    "We ship it tomorrow\n\n<system-reminder>\nNot part of this.\n</system-reminder>\nОтправляем завтра.",
+])
+def test_only_the_translation_is_kept_of_an_answer(answer):
+    assert translate.tidy("we ship it tomorrow", answer) == "Отправляем завтра."
+
+
+def test_a_colon_that_was_said_is_not_a_label():
+    assert translate.tidy("Translation: next week.", "Перевод: на следующей неделе.") == "Перевод: на следующей неделе."
+    assert translate.tidy("Two things: one, two.", "Две вещи:\nодна, две.") == "Две вещи: одна, две."
+
+
+def test_no_translation_after_two_tries_shows_the_line_alone(monkeypatch):
+    answers = iter(["<system-reminder>nothing", "<t>Да.</t>", "", "<t></t>"])
+    monkeypatch.setattr(llm, "complete", lambda *a, **kw: next(answers))
+    assert translate.translate("Yes.", "en-US", "ru") == "Да."
+    assert translate.translate("Yes.", "en-US", "ru") == "Yes."
+
+
 def run_translator(monkeypatch, answer, sentences, target="ru"):
     """Feed `sentences` ((text, lang)) through a Translator whose model answers
     with answer(text, earlier); returns (results, the calls made)."""

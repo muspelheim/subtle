@@ -15,7 +15,6 @@ import threading
 import time
 import urllib.parse
 import webbrowser
-from difflib import SequenceMatcher
 from functools import partial
 from pathlib import Path
 
@@ -986,7 +985,7 @@ class Controller:
             finally:
                 self.after_use()
         result = translate.translate(text, lang, target, terms=self.settings["vocabulary"])
-        return None if SequenceMatcher(None, text.lower(), result.lower()).ratio() >= 0.8 else result
+        return None if translate.same(text, result) else result
 
     def _export(self, session: str) -> None:
         """Write a finished session's transcript.md again (a running one writes it when it ends)."""
