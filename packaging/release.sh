@@ -15,7 +15,8 @@
 #    a scratch file before anything is built; it is never stored. The signature must be
 #    by app/updater.pub's key.
 # 5. infra's subtle/publish.sh (SUBTLE_INFRA, default ~/lab/infra) puts build/release/VERSION
-#    on updates.subtle.appkin.dev, unless --no-publish.
+#    on updates.subtle.appkin.dev, and packaging/github-release.sh tags the commit vVERSION and
+#    makes the GitHub release, unless --no-publish.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -80,7 +81,7 @@ git archive HEAD subtle packaging requirements.txt | tar -x -C "$temp"
 src="$ROOT/build/release-src"
 rm -rf "$src" && mkdir -p "$src/build/core"
 git archive HEAD | tar -x -C "$src"
-cp -r "$temp/build/core/subtle-core" "$src/build/core/"
+cp -R "$temp/build/core/subtle-core" "$src/build/core/"
 "$src/packaging/build-windows.sh"
 setup="$src/build/installers/Subtle_${version}_x64-setup.exe"
 [[ -f "$setup" ]] || fail "$setup was not built"
@@ -89,6 +90,7 @@ setup="$src/build/installers/Subtle_${version}_x64-setup.exe"
 out="build/release/$version"
 rm -rf "$out" && mkdir -p "$out"
 cp "$setup" "$out/"
+git rev-parse HEAD >"$out/commit"  # what github-release.sh tags
 sign "$ROOT/$out" "$(basename "$setup")"
 unset password
 python3 -I "$INFRA/subtle/verify_minisign.py" app/updater.pub "$out/$(basename "$setup")" "$out/$(basename "$setup").sig" ||
@@ -97,6 +99,8 @@ python3 -I "$INFRA/subtle/verify_minisign.py" app/updater.pub "$out/$(basename "
 # 5. Out.
 if [[ $publish -eq 1 ]]; then
   "$INFRA/subtle/publish.sh" "$version" "$out"
+  packaging/github-release.sh "$version"
 else
-  echo "built and signed in $out; publish with $INFRA/subtle/publish.sh $version $out"
+  echo "built and signed in $out; publish with $INFRA/subtle/publish.sh $version $out" \
+    "and then packaging/github-release.sh $version"
 fi

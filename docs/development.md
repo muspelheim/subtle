@@ -116,15 +116,19 @@ To release a version: raise `version` in `app/tauri.conf.json` and
 
 ```
 packaging/release.sh 0.4.0
-git tag v0.4.0 && git push origin v0.4.0
 ```
 
 The script builds the core on Windows and the installer in Docker, both from
 what is committed (`git archive HEAD`), not from the working folder, signs the
 installer and publishes it through `infra/subtle/publish.sh`. It asks for the
 key's password at the very start and checks it with a test signature before
-building. It does not tag: tag the released commit `v<version>` yourself and
-push the tag, since Settings → About leads to that tag as the version's source.
+building. Then `packaging/github-release.sh` tags the commit `v<version>`,
+pushes the tag (Settings → About → Source code leads there) and makes the
+[GitHub release](https://github.com/muspelheim/subtle/releases): the installer,
+its `.sig` and `SHA256SUMS`, with the commits since the last release as notes.
+With `--no-publish` it stops after signing, in `build/release/<version>/`; then
+`infra/subtle/publish.sh <version> build/release/<version>` and
+`packaging/github-release.sh <version>` publish it.
 
 Publishing needs the owner's signing key and the `infra` repository, so only
 the owner can release to `updates.subtle.appkin.dev`. An installer you build

@@ -13,7 +13,7 @@ never leaves your PC.
 
 ![Subtle's Dictation page: Spanish speech typed as polished English, with the time each step took](landing/assets/img/dictation.webp)
 
-**[Download for Windows](https://updates.subtle.appkin.dev/latest/Subtle-x64-setup.exe)** · [subtle.appkin.dev](https://subtle.appkin.dev) · free and open source (GPL-3.0)
+**[Download for Windows](https://updates.subtle.appkin.dev/latest/Subtle-x64-setup.exe)** · [all releases](https://github.com/muspelheim/subtle/releases) · [subtle.appkin.dev](https://subtle.appkin.dev) · free and open source (GPL-3.0)
 
 ## Why it's different
 
