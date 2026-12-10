@@ -1,8 +1,10 @@
 import json
+import time
+from types import SimpleNamespace
 
 import pytest
 
-from subtle import models, store
+from subtle import controller, models, store
 from subtle.controller import Controller
 
 from fakes import choose
@@ -169,3 +171,60 @@ def test_no_meeting_starts_once_quitting_began(monkeypatch):
     with pytest.raises(RuntimeError, match="quitting"):
         c.api_start()
     assert c.session is None
+
+
+@pytest.fixture
+def call(monkeypatch):
+    """A controller in a meeting; `call.quiet(s)` says how long the others have been silent."""
+    c = Controller()
+    session = SimpleNamespace(asr=SimpleNamespace(language="pl-PL"), last=time.monotonic(),
+                              others_last=lambda: session.last)
+    session.others_here = lambda: setattr(session, "last", time.monotonic())
+    c.session = session
+    events, stopped = [], []
+    c.listeners.append(events.append)
+    monkeypatch.setattr(c, "api_stop", lambda: stopped.append(True))
+
+    def quiet(seconds):
+        session.last = time.monotonic() - seconds
+        c._check_call(session)
+
+    return SimpleNamespace(c=c, session=session, stopped=stopped, quiet=quiet,
+                           asked=lambda: [e["stopped"] for e in events if e["type"] == "call_over"])
+
+
+def test_a_call_fallen_silent_is_asked_about_then_stopped(call):
+    call.quiet(controller.QUIET_S - 5)
+    assert call.c.status()["stops_at"] is None and not call.asked()
+    call.quiet(controller.QUIET_S + 1)
+    stops_at = call.c.status()["stops_at"]
+    assert 0 < stops_at - time.time() <= controller.ANSWER_S and call.asked() == [False]
+    call.quiet(controller.QUIET_S + 10)
+    assert call.c.stops_at == stops_at and call.asked() == [False] and not call.stopped  # asked once
+    call.c.stops_at = time.time() - 1
+    call.quiet(controller.QUIET_S + controller.ANSWER_S)
+    assert call.stopped == [True] and call.asked() == [False, True]
+
+
+def test_a_call_that_goes_on_is_not_stopped(call):
+    call.quiet(controller.QUIET_S + 1)
+    call.quiet(1)  # they spoke
+    assert call.c.stops_at is None
+    call.quiet(controller.QUIET_S + 1)
+    call.c.call("keep_recording", {})  # or the user says so
+    call.c._check_call(call.session)
+    assert call.c.stops_at is None and not call.stopped
+
+
+def test_a_recording_of_you_alone_is_never_stopped(call):
+    call.session.last = None
+    call.session.others_last = lambda: None
+    call.c._check_call(call.session)
+    assert call.c.stops_at is None and not call.asked()
+
+
+def test_the_speech_language_changes_during_a_meeting(call):
+    call.c.api_settings({"speech_language": "en-GB"})
+    assert call.session.asr.language == "en-GB"
+    call.c.session = None
+    call.c.api_settings({"speech_language": None})

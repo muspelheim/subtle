@@ -129,8 +129,10 @@ def test_your_lines_never_reach_the_diarizer():
     play(s.source, np.concatenate([np.zeros(3 * SR, np.float32), voice(3, 1)]),
          np.concatenate([voice(3, 2), np.zeros(3 * SR, np.float32)]))
     s._sentence("I think so.", "en-US", SR // 2, 2 * SR)
+    assert s.others_last() is None  # only you so far
     s._sentence("They think so.", "en-US", 3 * SR + SR // 2, 5 * SR)
     mine, theirs = [e[1] for e in events if e[0] == "sentence"]
+    assert s.others_last() is not None
     assert ("speaker", mine, "me") in events
     assert not any(e[0] == "speaker" and e[1] == theirs for e in events)
     assert list(s.diarizer.sentences) == [theirs]

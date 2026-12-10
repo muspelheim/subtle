@@ -145,6 +145,7 @@ class Transcriber:
         # Stretches (id -> start) whose sentences are not all out yet: being spoken, or
         # waiting for the final pass. What they say may still continue an earlier sentence.
         self.undone: dict[int, int] = {}
+        self.failed = False  # it stopped: the audio goes on being recorded, with no text
 
         def done(stretch_id):
             self.undone.pop(stretch_id, None)
@@ -198,6 +199,7 @@ class Transcriber:
                 if stretch:
                     self._close(stretch)
         except Exception as e:
+            self.failed = True
             self.on_error(f"Recognizer stopped: {type(e).__name__}: {e}")
             # No transcript, but the meeting is still recorded: transcribe audio.wav later.
             while not (self.stopping.is_set() and self.audio.empty()):

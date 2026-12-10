@@ -231,3 +231,15 @@ def test_a_dictation_waits_for_its_speech_model_without_listening(monkeypatch):
     d = Dictation(c, paste=lambda text: None)
     d.press()
     assert c.events == [{"state": "ready", "wait": c.waiting}] and not d.listening
+
+
+def test_a_call_that_looks_over_shows_unless_a_dictation_does():
+    o = Recorded()
+    o.on_event({"type": "call_over", "stopped": False}, True)
+    o.on_event({"type": "call_over", "stopped": True}, True)
+    assert [seen[0] for seen in o.seen] == ["error", "done"]
+    o.kind = "listening"
+    o.on_event({"type": "call_over", "stopped": False}, True)
+    o.kind = None
+    o.on_event({"type": "call_over", "stopped": False}, False)
+    assert len(o.seen) == 2

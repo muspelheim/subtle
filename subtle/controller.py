@@ -24,6 +24,8 @@ from .pipeline import LiveSession
 from .record import Recorder, markdown
 from .settings import Settings
 
+QUIET_S = 300     # the others not heard this long: is the call over?
+ANSWER_S = 300    # nobody says it is not: the recording stops this long after the question
 KEEP_LINES = 400  # transcript lines the UI can re-read after a reload
 
 
@@ -52,6 +54,7 @@ class Controller:
         self.starting = False
         self.stopping = False              # a meeting is saving its last stretches
         self.session_started = 0.0
+        self.stops_at: float | None = None  # the call looks over: when its recording stops (time.time)
         self.lines: list[dict] = []
         self.partials: dict[int, str] = {}
         self.devices: list = []
@@ -314,6 +317,7 @@ class Controller:
                 "recording": self.session is not None or self.stopping,
                 "stopping": self.stopping,
                 "started": self.session_started if self.session else None,
+                "stops_at": self.stops_at,
             }
 
     # ---- devices -------------------------------------------------------------
@@ -463,10 +467,11 @@ class Controller:
             recorder.discard()
             raise
         with self.lock:
-            self.session, self.session_started = session, time.time()
+            self.session, self.session_started, self.stops_at = session, time.time(), None
             self.translating = session.translator is not None
             self.partials.clear()
         threading.Thread(target=load, daemon=True).start()
+        threading.Thread(target=self._watch_call, args=(session,), name="call", daemon=True).start()
         self.emit("session", started=True, id=recorder.id, folder=str(recorder.folder))
         self.emit("status", **self.status())
         return self.status()
@@ -476,7 +481,7 @@ class Controller:
             session, self.session = self.session, None
             if session is None:
                 return self.status()
-            self.stopping = True
+            self.stopping, self.stops_at = True, None
         self.emit("status", **self.status())
         try:
             session.stop()
@@ -494,6 +499,42 @@ class Controller:
         self.after_use()
         self.emit("status", **self.status())
         return self.status()
+
+    # A call that ends leaves the mic recording the room until someone thinks of Stop.
+
+    def _watch_call(self, session) -> None:
+        while not self.closing:
+            time.sleep(5)
+            if self.session is not session:
+                return
+            self._check_call(session)
+
+    def _check_call(self, session) -> None:
+        """Asks whether the call is over once the others have been silent for QUIET_S,
+        and stops the recording ANSWER_S later, unless they speak or the user keeps it."""
+        last = session.others_last()
+        if last is None or time.monotonic() - last < QUIET_S:
+            if self.stops_at is None:
+                return
+            self.stops_at = None
+        elif self.stops_at is None:
+            self.stops_at = time.time() + ANSWER_S
+            self.emit("call_over", stopped=False)
+        elif time.time() >= self.stops_at:
+            if self.session is session:  # not one started since
+                self.api_stop()
+            self.emit("call_over", stopped=True)
+            return
+        self.emit("status", **self.status())
+
+    def api_keep_recording(self) -> dict:
+        """The call is not over."""
+        with self.lock:
+            if self.session is not None:
+                self.session.others_here()
+            self.stops_at = None
+        self.emit("status", **self.status())
+        return {}
 
     def _on_session_event(self, session_id: str, kind: str, *a) -> None:
         with self.lock:
@@ -572,6 +613,8 @@ class Controller:
             self._switch_llm()
         if "preferred_languages" in changed and (session := self.session):
             session.asr.preferred = changed["preferred_languages"]  # from the next stretch of speech on
+        if "speech_language" in changed and (session := self.session):
+            session.asr.language = changed["speech_language"]  # from the next stretch of speech on
         if "final_model" in changed:
             self._switch_final()
         if "unload_after_min" in changed:

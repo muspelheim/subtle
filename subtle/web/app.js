@@ -570,6 +570,7 @@ const ON = {
     mark("feed", "files", "session");
   },
   error(e) { S.error = e.message; toast(e.message, true); mark("status"); },
+  call_over(e) { if (e.stopped) toast("Recording stopped: nobody else was heard for a while"); },
   update(e) { S.update = e; mark("settings"); },
   dictation(e) {
     S.dictationState = e.state;
@@ -642,7 +643,10 @@ const refreshDevices = attempt(async () => {
 window.addEventListener("focus", refreshDevices);
 $("#meeting-device").addEventListener("change", (e) => set("meeting_device", nullable(e.target.value)));
 $("#mic-device").addEventListener("change", (e) => set("mic_device", nullable(e.target.value)));
-$("#speech-language").addEventListener("change", (e) => set("speech_language", nullable(e.target.value)));
+$("#speech-language").addEventListener("change", (e) => {
+  set("speech_language", nullable(e.target.value));
+  if (S.status.recording) toast("Applies from the next phrase");
+});
 $("#target-language").addEventListener("change", (e) => set("target_language", nullable(e.target.value)));
 $("#pin").addEventListener("click", () => set("on_top", !S.settings.on_top));
 $("#feed").addEventListener("scroll", () => {
@@ -1063,14 +1067,20 @@ $("#welcome-page").addEventListener("click", attempt(async (e) => {
   }));
 }));
 
-/* Asked once each, floating above the page: at the first meeting, to tell the others;
-   after the first dictation typed, to start with Windows (the hotkey works only while Subtle runs). */
+/* Floating above the page: whether a call that fell silent is over; and, asked once each, at the
+   first meeting, to tell the others; after the first dictation typed, to start with Windows (the
+   hotkey works only while Subtle runs). */
 const CONSENT_LINE = "I’m transcribing this call for my notes. Is that OK with everyone?";
 let noticeDrawn = "";
 RENDER.notice = () => {
   const s = S.settings, el = $("#notice");
   let html = "";
-  if (s.welcome_done && S.status.recording && !s.consent_reminded) {
+  if (S.status.recording && S.status.stops_at) {  // nobody but you for a while (controller._check_call)
+    const at = new Date(S.status.stops_at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    html = `<div><b>Is the call over?</b> Nobody else has spoken for a while. Recording stops at ${esc(at)}.</div>
+      <div class="acts"><button class="btn small" data-notice="call-keep">Keep recording</button>
+      <button class="btn small primary" data-notice="call-stop">Stop now</button></div>`;
+  } else if (s.welcome_done && S.status.recording && !s.consent_reminded) {
     html = `<div><b>Tell the others Subtle is transcribing.</b> Recording a call can need everyone’s consent. You could say: “${esc(CONSENT_LINE)}”</div>
       <div class="acts"><button class="btn small" data-notice="consent-copy"><svg><use href="#i-copy"/></svg>Copy</button>
       <button class="btn small primary" data-notice="consent-ok">Got it</button></div>`;
@@ -1087,6 +1097,8 @@ $("#notice").addEventListener("click", attempt(async (e) => {
   if (!b) return;
   const what = b.dataset.notice;
   if (what === "consent-copy") await copyText(CONSENT_LINE);
+  if (what === "call-keep") await api("keep_recording");
+  if (what === "call-stop") await api("stop");
   if (what.startsWith("consent")) await api("settings", { changes: { consent_reminded: true } });
   if (what.startsWith("autostart")) {
     await api("settings", { changes: { autostart_offered: true, ...(what === "autostart-yes" ? { autostart: true } : {}) } });

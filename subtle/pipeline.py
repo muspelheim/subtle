@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import itertools
 import threading
+import time
 from array import array
 
 import numpy as np
@@ -109,6 +110,7 @@ class LiveSession:
         self.joiner = Joiner(JOIN_PAUSE)
         self.joining = threading.Lock()
         self.closed = threading.Event()
+        self.others_at: float | None = None  # when the others last spoke (time.monotonic), if they have
         self.diarizer = Diarizer(
             lambda: models.diar,  # loaded on the diarizer's thread: the meeting starts at once
             on_speaker=lambda i, n: on_event("speaker", i, n),
@@ -191,9 +193,19 @@ class LiveSession:
         if self.tracks and self.tracks.mine(start, end):
             self.on_event("speaker", sentence_id, "me")
         else:
+            self.others_at = time.monotonic()
             self.diarizer.add(sentence_id, start, end)
         if translator := self.translator:  # the UI may switch translation off meanwhile
             translator.submit(sentence_id, text, lang)
+
+    def others_last(self) -> float | None:
+        """When the others were last heard to speak (time.monotonic). None if they never
+        were (you alone, or a room your mic hears), or if no text comes to tell by."""
+        return None if self.asr.failed else self.others_at
+
+    def others_here(self) -> None:
+        """The user says the call goes on: as if the others had just spoken."""
+        self.others_at = time.monotonic()
 
     def start(self) -> None:
         try:
