@@ -200,10 +200,13 @@ def test_a_call_fallen_silent_is_asked_about_then_stopped(call):
     stops_at = call.c.status()["stops_at"]
     assert 0 < stops_at - time.time() <= controller.ANSWER_S and call.asked() == [False]
     call.quiet(controller.QUIET_S + 10)
-    assert call.c.stops_at == stops_at and call.asked() == [False] and not call.stopped  # asked once
+    assert call.c.stops_at == stops_at and call.asked() == [False] and not call.stopped
+    call.c.ask_at = time.time() - 1
+    call.quiet(controller.QUIET_S + 60)
+    assert call.asked() == [False, False]  # again: the pill may have gone unseen
     call.c.stops_at = time.time() - 1
     call.quiet(controller.QUIET_S + controller.ANSWER_S)
-    assert call.stopped == [True] and call.asked() == [False, True]
+    assert call.stopped == [True] and call.asked() == [False, False, True]
 
 
 def test_a_call_that_goes_on_is_not_stopped(call):
@@ -214,6 +217,12 @@ def test_a_call_that_goes_on_is_not_stopped(call):
     call.c.call("keep_recording", {})  # or the user says so
     call.c._check_call(call.session)
     assert call.c.stops_at is None and not call.stopped
+
+
+def test_a_call_already_stopped_is_left_alone(call):
+    call.c.session = None
+    call.quiet(controller.QUIET_S + 1)
+    assert call.c.stops_at is None and not call.asked() and not call.stopped
 
 
 def test_a_recording_of_you_alone_is_never_stopped(call):

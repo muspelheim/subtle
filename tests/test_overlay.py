@@ -240,6 +240,7 @@ def test_a_call_that_looks_over_shows_unless_a_dictation_does():
     assert [seen[0] for seen in o.seen] == ["error", "done"]
     o.kind = "listening"
     o.on_event({"type": "call_over", "stopped": False}, True)
-    o.kind = None
-    o.on_event({"type": "call_over", "stopped": False}, False)
     assert len(o.seen) == 2
+    o.kind = None
+    o.on_event({"type": "call_over", "stopped": False}, False)  # without the dictation pill too: it is about to stop
+    assert len(o.seen) == 3

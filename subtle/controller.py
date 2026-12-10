@@ -25,6 +25,7 @@ from .record import Recorder, markdown
 from .settings import Settings
 
 QUIET_S = 300     # the others not heard this long: is the call over?
+ASK_EVERY_S = 60  # ...asked again this often: the pill may have gone unseen
 ANSWER_S = 300    # nobody says it is not: the recording stops this long after the question
 AUTO_NOTES_S = 60  # a shorter recording gets notes only when asked: a call started again, a test
 KEEP_LINES = 400  # transcript lines the UI can re-read after a reload
@@ -55,7 +56,8 @@ class Controller:
         self.starting = False
         self.stopping = False              # a meeting is saving its last stretches
         self.session_started = 0.0
-        self.stops_at: float | None = None  # the call looks over: when its recording stops (time.time)
+        self.stops_at: float | None = None  # the call looks over: when its recording stops (time.time)...
+        self.ask_at = 0.0                   # ...and when to ask again whether it is over
         self.lines: list[dict] = []
         self.partials: dict[int, str] = {}
         self.devices: list = []
@@ -512,21 +514,28 @@ class Controller:
 
     def _check_call(self, session) -> None:
         """Asks whether the call is over once the others have been silent for QUIET_S,
-        and stops the recording ANSWER_S later, unless they speak or the user keeps it."""
-        last = session.others_last()
-        if last is None or time.monotonic() - last < QUIET_S:
-            if self.stops_at is None:
+        every ASK_EVERY_S from then on, and stops the recording ANSWER_S later, unless
+        they speak or the user keeps it."""
+        now = time.time()
+        with self.lock:
+            if self.session is not session:
                 return
-            self.stops_at = None
-        elif self.stops_at is None:
-            self.stops_at = time.time() + ANSWER_S
-            self.emit("call_over", stopped=False)
-        elif time.time() >= self.stops_at:
-            if self.session is session:  # not one started since
-                self.api_stop()
-            self.emit("call_over", stopped=True)
-            return
-        self.emit("status", **self.status())
+            was, last = self.stops_at, session.others_last()
+            if last is None or time.monotonic() - last < QUIET_S:
+                self.stops_at = None
+            elif was is None:
+                self.stops_at, self.ask_at = now + ANSWER_S, now
+            changed = self.stops_at != was
+            over = self.stops_at is not None and now >= self.stops_at
+            ask = self.stops_at is not None and not over and now >= self.ask_at
+            if ask:
+                self.ask_at = now + ASK_EVERY_S
+        if over:
+            self.api_stop()
+        if over or ask:
+            self.emit("call_over", stopped=over)
+        if changed:
+            self.emit("status", **self.status())
 
     def api_keep_recording(self) -> dict:
         """The call is not over."""

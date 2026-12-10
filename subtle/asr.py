@@ -312,13 +312,14 @@ class Transcriber:
         return common
 
     def _abandon(self, stretch: Stretch | None) -> None:
+        for i in list(self.undone):  # one begun as it failed, or about to, never goes to the final pass
+            if i >= self.stretches:
+                self.undone.pop(i, None)
         if stretch:
             try:
                 stretch.stream.reset()
             except Exception:
                 pass
-            for later in [i for i in self.undone if i > stretch.id]:
-                self.undone.pop(later, None)  # the rest of a cut that failed: it never began
             self.final.submit(stretch.id, None, stretch.start, None)
         return None
 
@@ -344,6 +345,7 @@ class FinalPass:
         self.vocabulary = list(vocabulary or [])
         self.on_sentence, self.on_final, self.on_error = on_sentence, on_final, on_error
         self.jobs: queue.Queue = queue.Queue()
+        self.failing = False  # its last stretch came back with an error, or it has no model
         self.thread = threading.Thread(target=self._run, name="final-pass", daemon=True)
 
     def start(self) -> None:
@@ -364,6 +366,7 @@ class FinalPass:
         except Exception as e:
             self.on_error(f"Final pass unavailable: {type(e).__name__}: {e}")
             model = session = None
+            self.failing = True
         try:
             while (job := self.jobs.get()) is not None:
                 stretch_id, pcm, start, lang, preferred = job
@@ -371,7 +374,9 @@ class FinalPass:
                     try:
                         for s in transcribe(session, model, pcm, lang, self.vocabulary, start, preferred):
                             self.on_sentence(s.text, s.lang, s.start, s.end)
+                        self.failing = False
                     except Exception as e:
+                        self.failing = True
                         self.on_error(f"Final pass: {type(e).__name__}: {e}")
                 self.on_final(stretch_id)
         finally:

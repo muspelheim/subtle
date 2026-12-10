@@ -28,6 +28,7 @@ def next_id() -> int:
 
 
 JOIN_PAUSE = int(1.5 * SAMPLE_RATE)  # an unfinished sentence takes on what follows this soon
+CALL_SENTENCES = 10                  # the others said this many: it is a call, not a notification or a video's ad
 HELD = 0                             # its live text's key in "partial" events (stretches start at 1)
 
 
@@ -110,7 +111,8 @@ class LiveSession:
         self.joiner = Joiner(JOIN_PAUSE)
         self.joining = threading.Lock()
         self.closed = threading.Event()
-        self.others_at: float | None = None  # when the others last spoke (time.monotonic), if they have
+        self.others_at = time.monotonic()  # when the others last spoke
+        self.others_said = 0               # sentences
         self.diarizer = Diarizer(
             lambda: models.diar,  # loaded on the diarizer's thread: the meeting starts at once
             on_speaker=lambda i, n: on_event("speaker", i, n),
@@ -193,15 +195,18 @@ class LiveSession:
         if self.tracks and self.tracks.mine(start, end):
             self.on_event("speaker", sentence_id, "me")
         else:
+            self.others_said += 1
             self.others_at = time.monotonic()
             self.diarizer.add(sentence_id, start, end)
         if translator := self.translator:  # the UI may switch translation off meanwhile
             translator.submit(sentence_id, text, lang)
 
     def others_last(self) -> float | None:
-        """When the others were last heard to speak (time.monotonic). None if they never
-        were (you alone, or a room your mic hears), or if no text comes to tell by."""
-        return None if self.asr.failed else self.others_at
+        """When the others were last heard to speak (time.monotonic). None if this is no
+        call (you alone, or a room your mic hears), or no text comes to tell by."""
+        if self.others_said < CALL_SENTENCES or self.asr.failed or self.asr.final.failing:
+            return None
+        return self.others_at
 
     def others_here(self) -> None:
         """The user says the call goes on: as if the others had just spoken."""

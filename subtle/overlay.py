@@ -154,7 +154,7 @@ class Overlay:
 
     def on_event(self, event: dict, enabled: bool) -> None:
         """Follow the app's dictation events, and say when a call looks over."""
-        if event.get("type") == "call_over" and enabled and self.kind not in ("listening", "working"):
+        if event.get("type") == "call_over" and self.kind not in ("listening", "working"):
             if event["stopped"]:
                 return self.show("done", "Recording stopped: the call is over", hide_after=8.0)
             return self.show("error", "Is the call over? Recording stops soon", hide_after=12.0,

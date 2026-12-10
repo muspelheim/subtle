@@ -39,7 +39,8 @@ TERMS = "Names and terms of this meeting, kept as written: {}."
 
 REMINDER = re.compile(r"<system-reminder>.*?(?:</system-reminder>|$)", re.S)  # a CLI's own, repeated
 TAGGED = re.compile(r"<t>(.*?)(?:</t>|$)", re.S)
-LABEL = re.compile(r"(?:[\w ]{0,20}\b)?(?:translation|перевод)\b[^:]{0,40}:\s*", re.I)
+# Before a translation given without tags. "Перевод" is a money transfer too ("перевод к 15:00").
+LABEL = re.compile(r"(?:\w+ )?(?:translation|перевод)(?: (?:in|into|to|на) \w+)?:(?:\s+|$)", re.I)
 
 
 def prompt(text: str, lang: str | None, target: str, earlier=(), terms=()) -> str:
@@ -64,47 +65,38 @@ def request(text: str, earlier=()) -> str:
 
 
 def tidy(text: str, answer: str) -> str:
-    """The translation of `text` in what the model answered: without tags, labels, or
-    the line itself put before its translation. Empty if nothing is left."""
+    """The translation of `text` in what an API's or CLI's model answered: what it put
+    in tags; without them, its answer less the line itself and a label before it.
+    Empty if nothing is left."""
     answer = REMINDER.sub("", answer)
     if tagged := TAGGED.findall(answer):
-        answer = next((t for t in reversed(tagged) if t.strip()), "")
-    lines = [line for part in re.split(r"\n|<br ?/?>", answer) if (line := part.strip())]
-    if ":" not in text:  # so a line that ends with one introduces what follows it
-        label = max((i for i, line in enumerate(lines[:-1]) if line.endswith(":")), default=-1)
-        lines = lines[label + 1:]
-    while len(lines) > 1 and _alike(lines[0], text):
+        return " ".join(" ".join(tagged).split())
+    lines = [line for part in answer.replace("</t>", "").split("\n") if (line := part.strip())]
+    while len(lines) > 1 and (same(text, lines[0]) or LABEL.fullmatch(lines[0])):
         lines = lines[1:]
-    if lines and ":" not in text:
+    if lines and not LABEL.match(text):
         lines[0] = LABEL.sub("", lines[0], count=1) if LABEL.match(lines[0]) else lines[0]
-    return " ".join(lines).strip()
-
-
-def _alike(a: str, b: str) -> bool:
-    return SequenceMatcher(None, a.lower(), b.lower()).ratio() >= 0.8
+    return " ".join(lines)
 
 
 def same(text: str, translation: str) -> bool:
     """The "translation" is the original again: it was in the target language already."""
-    return _alike(text, translation)
+    return SequenceMatcher(None, text.lower(), translation.lower()).ratio() >= 0.8
 
 
 def translate(text: str, lang: str | None, target: str, earlier=(), timeout: float = 20, terms=()) -> str:
     """`text` spoken in locale `lang` (None if unknown) -> language code `target`;
     `earlier` are the sentences said just before it, for context; `terms` the
-    user's vocabulary, kept as written. A model that gives no translation, asked
-    twice, gives `text` back: said in the target language already, for all it knows."""
-    if llm.remote():
-        system, user = instructions(lang, target, terms), request(text, earlier)
-    else:
-        system, user = "", prompt(text, lang, target, earlier, terms)
+    user's vocabulary, kept as written."""
+    # A translation is about as long as its source; the cap stops a runaway generation
+    # (3 tokens a character covers dense scripts: zh, ja).
+    limits = {"max_tokens": 64 + 3 * len(text), "temperature": 0, "timeout": timeout}
+    if not llm.remote():
+        return llm.complete("", prompt(text, lang, target, earlier, terms), **limits)
     for _ in range(2):
-        # A translation is about as long as its source; the cap stops a runaway generation
-        # (3 tokens a character covers dense scripts: zh, ja).
-        answer = llm.complete(system, user, max_tokens=64 + 3 * len(text), temperature=0, timeout=timeout)
-        if result := tidy(text, answer):
+        if result := tidy(text, llm.complete(instructions(lang, target, terms), request(text, earlier), **limits)):
             return result
-    return text
+    raise RuntimeError("the language model gave no translation")
 
 
 def prepare(progress=lambda spec, done, total: None) -> str | None:

@@ -398,24 +398,40 @@ def test_an_api_or_cli_gets_the_line_and_answers_in_tags(monkeypatch):
     "We ship it tomorrow\n\n\nОтправляем завтра.",
     "Russian translation:\n\nОтправляем завтра.",
     "Перевод на русский: Отправляем завтра.",
-    "We ship it tomorrow.\n\nWait, let me fix that, in Russian it is:\n\nОтправляем завтра.",
-    "<br>\nОтправляем завтра.",
+    "<t></t>We ship it <t>Отправляем завтра.</t>",
+    "Отправляем завтра.</t>",
     "We ship it tomorrow\n\n<system-reminder>\nNot part of this.\n</system-reminder>\nОтправляем завтра.",
 ])
 def test_only_the_translation_is_kept_of_an_answer(answer):
     assert translate.tidy("we ship it tomorrow", answer) == "Отправляем завтра."
 
 
-def test_a_colon_that_was_said_is_not_a_label():
-    assert translate.tidy("Translation: next week.", "Перевод: на следующей неделе.") == "Перевод: на следующей неделе."
-    assert translate.tidy("Two things: one, two.", "Две вещи:\nодна, две.") == "Две вещи: одна, две."
+@pytest.mark.parametrize("translation", [
+    "Нам нужен перевод к 15:00", "Банковский перевод идёт 3:1", "Вот что мы сделаем: отправим завтра.",
+    "Перевод работает так: вы отправляете строку."])
+def test_a_translation_is_never_cut_at_its_own_words(translation):
+    assert translate.tidy("a transfer", translation) == translation
+    assert translate.tidy("a transfer", f"<t>Перевод: {translation}</t>") == f"Перевод: {translation}"
+    assert translate.tidy("Translation: a transfer", f"Перевод: {translation}") == f"Перевод: {translation}"
 
 
-def test_no_translation_after_two_tries_shows_the_line_alone(monkeypatch):
+def test_all_of_a_translation_given_in_pieces_is_kept():
+    assert translate.tidy("Yes. Tomorrow.", "<t>Да.</t> <t>Отправим завтра.</t>") == "Да. Отправим завтра."
+    assert translate.tidy("Here is the plan.", "Вот что мы сделаем:\nотправим.") == "Вот что мы сделаем: отправим."
+
+
+def test_no_translation_after_two_tries_is_an_error(monkeypatch):
     answers = iter(["<system-reminder>nothing", "<t>Да.</t>", "", "<t></t>"])
+    monkeypatch.setattr(llm, "remote", lambda: object())
     monkeypatch.setattr(llm, "complete", lambda *a, **kw: next(answers))
     assert translate.translate("Yes.", "en-US", "ru") == "Да."
-    assert translate.translate("Yes.", "en-US", "ru") == "Yes."
+    with pytest.raises(RuntimeError, match="no translation"):
+        translate.translate("Yes.", "en-US", "ru")
+
+
+def test_the_local_models_answer_is_taken_as_it_is(monkeypatch):
+    monkeypatch.setattr(llm, "complete", lambda *a, **kw: "Перевод: завтра.")
+    assert translate.translate("The transfer is tomorrow.", "en-US", "ru") == "Перевод: завтра."
 
 
 def run_translator(monkeypatch, answer, sentences, target="ru"):

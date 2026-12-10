@@ -152,10 +152,10 @@ audio ─► Silero VAD ─► speech chunks from pause to pause (≤ 8 s)
   does not say what language it heard and cannot be told: for it they only
   decide the live text's language and the label of each line.
 - **The end of the call.** Once nobody but you has spoken for 5 minutes, Subtle
-  asks whether the call is over, in its window and in the pill over other
-  apps, and after 5 more stops recording, unless someone speaks or you press
-  **Keep recording**. A recording in which nobody but you has spoken at all is
-  never stopped.
+  asks whether the call is over, in its window and, every minute, in the pill
+  over other apps, and after 5 more stops recording, unless someone speaks or
+  you press **Keep recording**. A recording in which the others said next to
+  nothing (you alone, or people in one room) is never stopped.
 - **The vocabulary** from Settings helps both recognition and translation:
   names from it ("Liquid") are not translated as words.
 - **Text clean-up** as in Handy: "uh, um, hmm", their Russian counterparts and

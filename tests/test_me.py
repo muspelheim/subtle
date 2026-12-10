@@ -132,7 +132,11 @@ def test_your_lines_never_reach_the_diarizer():
     assert s.others_last() is None  # only you so far
     s._sentence("They think so.", "en-US", 3 * SR + SR // 2, 5 * SR)
     mine, theirs = [e[1] for e in events if e[0] == "sentence"]
+    assert s.others_last() is None  # one sentence is not a call yet
+    s.others_said = 10
     assert s.others_last() is not None
+    s.asr.final.failing = True  # no text comes any more: their silence means nothing
+    assert s.others_last() is None
     assert ("speaker", mine, "me") in events
     assert not any(e[0] == "speaker" and e[1] == theirs for e in events)
     assert list(s.diarizer.sentences) == [theirs]
@@ -272,8 +276,10 @@ def test_a_stretch_is_undone_until_its_sentences_are_out():
     live = SimpleNamespace(stream=lambda **kw: stream)
     stretch = s.asr._open(3 * SR, [], live)
     assert s.asr.undone == {stretch.id: 3 * SR}
-    s.asr._abandon(stretch)  # handed to the final pass, with nothing to transcribe
-    assert s.asr.undone == {stretch.id: 3 * SR}
+    s.asr.final.submit(stretch.id, None, 0, None)
     s.asr.final.jobs.put(None)
     s.asr.final._run()  # the model cannot load: it still reports the stretch done
+    assert s.asr.undone == {} and s.asr.final.failing
+    s.asr._open(9 * SR, [], live)
+    s.asr._abandon(None)  # the recognizer failed before it knew of the stretch it opened
     assert s.asr.undone == {}
