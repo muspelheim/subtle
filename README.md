@@ -1,3 +1,6 @@
+> [!IMPORTANT]
+> **Subtle has moved to [github.com/appkin-dev/subtle](https://github.com/appkin-dev/subtle).** This repository is archived and read-only: new versions, issues and pull requests are there.
+
 # Subtle
 
 **Speak your language. Type in English.**
